@@ -14,11 +14,22 @@ A lightweight, self-hosted service dashboard with service search, favorites, Das
 - **3.3 · Security:** optional password-protected **viewing** (in addition to protected editing), session cookies, CSRF protection, rate limiting and scrypt password hashes
 - **3.3 · Reliability:** configuration backups before saves/restores, retention (default last 100), validation and a preview before restoring
 - **3.3 · CI:** Node API/status-check tests and a headless Chrome integration test run **before** publishing the Docker image
+- **4.2.2 · Centered editor and aligned rows:** Add Host / Edit Section / Add Section tabs, equal-height section rows, consistent service icon slots
 - **4.2 · Resizable sections:** drag a handle to any section width, freely arrange several sections per row, and keep saved widths across devices (with automatic wrapping on small screens)
 - **4.1 · Browser bookmark drag-and-drop:** in Edit Mode, drop an HTTP(S) bookmark, address-bar URL or web link into any section; review its title, URL, icon and destination before saving, with duplicate detection
 - **Existing functionality retained:** internal host/section drag-and-drop sorting, import/export, dark/light themes, colored sections, multiple host cards and status graphs
 
-## Stable Edit Mode preview and floating editor tools (4.2.1)
+## Centered editor and aligned section rows (4.2.2)
+
+The **Editor tools** button opens a centered dialog, with **Add Host**, **Edit Section** and **Add Section** tabs. It does not take any width from the dashboard. The section-specific **+ Add Host** opens the same dialog with its section preselected. Close via **✕ Close**, Escape or by clicking outside. The editor remains centered and scrollable on narrower screens. Unsaved Add Host fields are kept when the popup is closed/reopened, as long as the configuration is not reloaded.
+
+Sections placed on the **same visual row now stretch to the same bottom edge** regardless of their service counts. Wrapped section headings receive a common header height so service cards start along a common baseline. Section widths are still freely resizable using exact percentages, and sections on the next row lay out independently. Each service icon has a fixed-size display slot in the current layout mode (Normal: 42px; Compact: 28px; Large: 48px) regardless of the width of its parent section. The icon artwork itself may include transparent margins.
+
+In Edit Mode the bookmark drop zones align along the bottoms of the same-row sections. On mobile each section continues to fill the available width. No new config keys, backend endpoints, Docker volumes or credentials are introduced by 4.2.2.
+
+### Earlier 4.2.1 behavior (superseded by the centered editor)
+
+### Floating side drawer in 4.2.1 (historical)
 
 The dashboard uses **the same full available width** in Edit Mode and viewing mode. Instead of permanently reserving a 380px column, the **Add New Host**, **Edit Section** and **Add New Section** panels are displayed in a floating editor drawer.
 

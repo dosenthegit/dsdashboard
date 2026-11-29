@@ -267,8 +267,8 @@
         hideStatus: localStorage.getItem("dashboard-hide-status") === "true",
         favorites: new Set(readStoredArray("dashboard-favorites")),
         editMode: false,
-        sidebarOpen: true,
-        sidebarSide: "right",
+        sidebarOpen: false,
+        sidebarTab: "host",
         authenticated: false,
         csrfToken: null,
         security: null,
@@ -347,6 +347,7 @@
         elements.dashboard = document.getElementById("dashboard");
         elements.appLayout = document.getElementById("appLayout");
         elements.editSidebar = document.getElementById("editSidebar");
+        elements.editorBackdrop = document.getElementById("editorBackdrop");
         elements.editSidebarToggle = document.getElementById("editSidebarToggle");
         elements.editPanels = document.getElementById("editPanels");
         elements.editorToolbar = document.getElementById("editorToolbar");
@@ -374,23 +375,13 @@
     }
 
     function bindGlobalEvents() {
+        window.addEventListener("resize", alignSectionRows);
         elements.editModeButton.addEventListener("click", handleEditModeButton);
         elements.toolbarExitButton.addEventListener("click", exitEditMode);
         elements.editSidebarToggle.addEventListener("click", () => setSidebarOpen(true));
-        // Clicking the dashboard automatically moves the editor drawer out of the way.
-        // The panel remains mounted so partially completed form fields are preserved.
-        document.addEventListener("pointerdown", event => {
-            if (!state.editMode || !state.sidebarOpen || elements.editSidebar.contains(event.target) ||
-                elements.modalOverlay.contains(event.target)) return;
-            setSidebarOpen(false);
-        });
-        // On desktop, moving from the floating panel into the canvas clears the
-        // space for resizing, including handles near the right edge.
-        elements.dashboard.addEventListener("pointerenter", event => {
-            if (event.pointerType === "mouse" && state.editMode && state.sidebarOpen) {
-                setSidebarOpen(false);
-            }
-        });
+        // The editor is a centered dialog. Click outside or press Escape to close.
+        // No hover-dismiss: it made it impossible to work with forms near the canvas.
+        elements.editorBackdrop.addEventListener("click", () => setSidebarOpen(false));
         elements.search.addEventListener("input", () => { state.search = elements.search.value.trim().toLowerCase(); renderDashboard(); });
         elements.statusFilter.addEventListener("change", () => { state.filter = elements.statusFilter.value; renderDashboard(); });
         elements.favoritesFilter.addEventListener("click", () => {
@@ -402,6 +393,7 @@
             state.layout = elements.layoutMode.value;
             localStorage.setItem("dashboard-layout", state.layout);
             applyViewPreferences();
+            alignSectionRows();
         });
         elements.hideStatus.addEventListener("change", () => {
             state.hideStatus = elements.hideStatus.checked;
@@ -416,6 +408,20 @@
         });
 
         document.addEventListener("keydown", (event) => {
+            // Trap keyboard focus inside the centered editor when it is the
+            // active dialog (the separate confirmation modal takes priority).
+            if (event.key === "Tab" && state.editMode && state.sidebarOpen && elements.modalOverlay.classList.contains("hidden")) {
+                const focusable = [...elements.editSidebar.querySelectorAll("button, input, select, textarea, a[href], [tabindex]")]
+                    .filter(node => !node.disabled && node.tabIndex >= 0 && node.getClientRects().length && getComputedStyle(node).visibility !== "hidden");
+                if (focusable.length) {
+                    const first = focusable[0], last = focusable[focusable.length - 1];
+                    if (event.shiftKey && (document.activeElement === first || !elements.editSidebar.contains(document.activeElement))) {
+                        event.preventDefault(); last.focus();
+                    } else if (!event.shiftKey && (document.activeElement === last || !elements.editSidebar.contains(document.activeElement))) {
+                        event.preventDefault(); first.focus();
+                    }
+                }
+            }
             if (event.key === "Escape" && !elements.modalOverlay.classList.contains("hidden")) { closeModal(); return; }
             if (event.key === "Escape" && state.editMode && state.sidebarOpen) { setSidebarOpen(false); return; }
             const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable;
@@ -710,6 +716,31 @@
         openModal(content);
     }
 
+    let sectionAlignmentFrame = 0;
+    function alignSectionRows() {
+        if (sectionAlignmentFrame) cancelAnimationFrame(sectionAlignmentFrame);
+        sectionAlignmentFrame = requestAnimationFrame(() => {
+            sectionAlignmentFrame = 0;
+            const sections = [...elements.dashboard.querySelectorAll(":scope > .dashboard-section")];
+            // Reset first: grouping must use natural header heights, never a
+            // previously synchronized height from another row or viewport.
+            sections.forEach(section => section.style.removeProperty("--section-row-header-height"));
+            const rows = [];
+            for (const section of sections) {
+                const top = section.getBoundingClientRect().top;
+                let row = rows.find(entry => Math.abs(entry.top - top) < 2);
+                if (!row) { row = { top, sections: [] }; rows.push(row); }
+                row.sections.push(section);
+            }
+            for (const row of rows) {
+                if (row.sections.length < 2) continue;
+                const height = Math.max(...row.sections.map(section => section.querySelector(".section-header")?.getBoundingClientRect().height || 0));
+                if (!height) continue;
+                row.sections.forEach(section => section.style.setProperty("--section-row-header-height", `${Math.ceil(height)}px`));
+            }
+        });
+    }
+
     function renderDashboard() {
         elements.dashboard.innerHTML = "";
 
@@ -780,6 +811,7 @@
         if (state.editMode) {
             elements.dashboard.appendChild(createAddSectionButton());
         }
+        alignSectionRows();
     }
 
     function createSectionHeader(section, sectionIndex) {
@@ -851,6 +883,7 @@
         const width = normalizeSectionWidth(value);
         const gapCorrection = (sectionGap() * (1 - width / 100)).toFixed(4);
         element.style.flexBasis = `calc(${width}% - ${gapCorrection}px)`;
+        if (element.isConnected) alignSectionRows();
         const handle = element.querySelector(".section-resize-handle");
         if (handle) {
             handle.setAttribute("aria-valuenow", String(width));
@@ -1040,42 +1073,90 @@
         return createButton("+ Add New Section (Block)", "button add-section-button", () => openSectionModal(null));
     }
 
+    const EDITOR_TABS = [
+        { key: "host", label: "Add Host", field: "#newHostName" },
+        { key: "section", label: "Edit Section", field: "#quickSectionTitle" },
+        { key: "new-section", label: "Add Section", field: "#sideNewSectionTitle" }
+    ];
+
     function updateSidebarLayout() {
         const open = state.editMode && !state.locked && state.sidebarOpen;
         elements.editSidebar.classList.toggle("hidden", !open);
-        elements.editSidebar.dataset.side = state.sidebarSide;
+        elements.editorBackdrop.classList.toggle("hidden", !open);
         elements.editSidebarToggle.classList.toggle("hidden", !state.editMode || state.locked || open);
         elements.editSidebarToggle.setAttribute("aria-expanded", String(open));
     }
 
-    function setSidebarOpen(open) {
-        state.sidebarOpen = Boolean(open);
-        updateSidebarLayout();
+    function activateEditorTab(key, focus = false) {
+        const tab = EDITOR_TABS.find(entry => entry.key === key) || EDITOR_TABS[0];
+        state.sidebarTab = tab.key;
+        elements.editSidebar.querySelectorAll("[data-editor-tab]").forEach(button => {
+            const active = button.dataset.editorTab === tab.key;
+            button.setAttribute("aria-selected", String(active));
+            button.tabIndex = active ? 0 : -1;
+        });
+        elements.editSidebar.querySelectorAll("[data-editor-panel]").forEach(panel => {
+            const active = panel.dataset.editorPanel === tab.key;
+            panel.classList.toggle("hidden", !active);
+        });
+        if (focus) {
+            elements.editSidebar.scrollTop = 0;
+            elements.editSidebar.querySelector(tab.field)?.focus();
+        }
     }
 
-    function placeSidebarAwayFromSection(sectionIndex) {
-        const section = elements.dashboard.querySelector(`[data-section-index="${sectionIndex}"]`);
-        if (!section) return;
-        const rect = section.getBoundingClientRect();
-        // Follow the selected section: use the opposite edge, without touching
-        // dashboard geometry. On narrow screens CSS docks the editor at bottom.
-        state.sidebarSide = rect.left + rect.width / 2 > window.innerWidth / 2 ? "left" : "right";
+    function setSidebarOpen(open, tab = state.sidebarTab) {
+        state.sidebarOpen = Boolean(open);
+        if (open) state.sidebarTab = tab;
         updateSidebarLayout();
+        if (open) activateEditorTab(state.sidebarTab, true);
+        else if (elements.editSidebar.contains(document.activeElement)) {
+            elements.editSidebarToggle.focus();
+        }
     }
 
     function renderSidebar() {
         elements.editSidebar.replaceChildren();
+        const chrome = document.createElement("div");
+        chrome.className = "editor-dialog-chrome";
         const header = document.createElement("div");
         header.className = "editor-drawer-header";
         const label = document.createElement("strong");
+        label.id = "editorDialogTitle";
         label.textContent = "Editor tools";
-        const hide = createButton("✕ Hide", "button button-secondary", () => {
-            setSidebarOpen(false);
-            elements.editSidebarToggle.focus();
-        });
-        hide.setAttribute("aria-label", "Hide editor tools");
+        const hide = createButton("✕ Close", "button button-secondary", () => setSidebarOpen(false));
+        hide.setAttribute("aria-label", "Close editor tools");
         header.append(label, hide);
-        elements.editSidebar.append(header, createAddHostPanel(), createQuickSectionPanel(), createNewSectionPanel());
+        const nav = document.createElement("div");
+        nav.className = "editor-dialog-tabs";
+        nav.setAttribute("role", "tablist");
+        nav.setAttribute("aria-label", "Editor actions");
+        nav.addEventListener("keydown", event => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            const current = EDITOR_TABS.findIndex(tab => tab.key === state.sidebarTab);
+            const next = event.key === "Home" ? 0 : event.key === "End" ? EDITOR_TABS.length - 1
+                : (current + (event.key === "ArrowLeft" ? -1 : 1) + EDITOR_TABS.length) % EDITOR_TABS.length;
+            activateEditorTab(EDITOR_TABS[next].key);
+            nav.querySelector(`[data-editor-tab="${EDITOR_TABS[next].key}"]`)?.focus();
+        });
+        const panels = [createAddHostPanel(), createQuickSectionPanel(), createNewSectionPanel()];
+        EDITOR_TABS.forEach((tab, index) => {
+            const button = createButton(tab.label, "", () => activateEditorTab(tab.key, true));
+            button.setAttribute("role", "tab");
+            button.id = `editorTab-${tab.key}`;
+            button.dataset.editorTab = tab.key;
+            button.setAttribute("aria-controls", `editorPanel-${tab.key}`);
+            nav.appendChild(button);
+            panels[index].classList.add("editor-dialog-panel");
+            panels[index].id = `editorPanel-${tab.key}`;
+            panels[index].dataset.editorPanel = tab.key;
+            panels[index].setAttribute("role", "tabpanel");
+            panels[index].setAttribute("aria-labelledby", button.id);
+        });
+        chrome.append(header, nav);
+        elements.editSidebar.append(chrome, ...panels);
+        activateEditorTab(state.sidebarTab);
         updateSidebarLayout();
     }
 
@@ -1618,6 +1699,7 @@
 
     async function enterEditMode() {
         state.editMode = true;
+        state.sidebarOpen = false;
         await Promise.all([loadSecurity(), loadBackups()]);
         notify("info", "Edit Mode Active", "Admin tools are now visible.");
         render();
@@ -1625,6 +1707,7 @@
 
     function exitEditMode() {
         state.editMode = false;
+        state.sidebarOpen = false;
         closeModal();
         render();
     }
@@ -1638,6 +1721,7 @@
         state.authenticated = false;
         state.csrfToken = null;
         state.editMode = false;
+        state.sidebarOpen = false;
         if (state.privateView) {
             state.locked = true;
             state.config = { sections: [] };
@@ -2080,12 +2164,11 @@
 
     function focusAddHost(sectionIndex) {
         state.selectedSectionIndex = sectionIndex;
-        placeSidebarAwayFromSection(sectionIndex);
-        setSidebarOpen(true);
+        state.sidebarTab = "host";
         renderSidebar();
         const select = document.getElementById("newHostSection");
         if (select) select.value = String(sectionIndex);
-        document.getElementById("newHostName")?.focus();
+        setSidebarOpen(true, "host");
     }
 
     // Bookmarks from Chrome/Edge typically provide text/uri-list and text/html;

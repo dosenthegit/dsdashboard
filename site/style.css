@@ -352,7 +352,7 @@ body.edit-mode .app-layout {
     flex-wrap: wrap;
     gap: 18px;
     align-content: flex-start;
-    align-items: flex-start;
+    align-items: stretch;
     min-width: 0;
 }
 #dashboard > .empty-state,
@@ -362,6 +362,8 @@ body.edit-mode .app-layout {
 
 .dashboard-section {
     position: relative;
+    display: flex;
+    flex-direction: column;
     min-width: min(100%, 280px);
     max-width: 100%;
     flex: 0 0 100%;
@@ -388,6 +390,8 @@ body.edit-mode .app-layout {
     align-items: center;
     gap: 14px;
     margin-bottom: 16px;
+    min-height: var(--section-row-header-height, auto);
+    flex-shrink: 0;
 }
 
 .section-heading {
@@ -436,6 +440,7 @@ body.edit-mode .app-layout {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
     gap: 14px;
+    align-content: start;
 }
 
 .service-card {
@@ -585,17 +590,28 @@ body.edit-mode .service-card {
     background: rgba(88, 28, 135, 0.14);
 }
 
+/* Centered, tabbed Add Host / Add Section dialog. Never reserves dashboard width. */
+.editor-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 68;
+    background: rgba(2, 6, 23, 0.72);
+    backdrop-filter: blur(5px);
+}
 .edit-sidebar {
     position: fixed;
-    top: clamp(92px, 18vh, 190px);
-    bottom: 16px;
-    inset-inline-end: 16px;
+    top: 50%;
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    transform: translate(-50%, -50%);
     z-index: 70;
-    width: min(380px, calc(100vw - 32px));
+    width: min(660px, calc(100vw - 32px));
+    max-height: min(88dvh, 920px);
     padding: 12px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 14px;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -604,23 +620,45 @@ body.edit-mode .service-card {
     background: var(--bg-soft);
     box-shadow: var(--shadow);
 }
-.edit-sidebar[data-side="left"] {
-    inset-inline-end: auto;
-    inset-inline-start: 16px;
+.editor-dialog-chrome {
+    position: sticky;
+    top: -12px;
+    z-index: 4;
+    margin: -12px -12px 0;
+    padding: 0 12px 12px;
+    background: var(--bg-soft);
+    border-bottom: 1px solid var(--border);
 }
 .editor-drawer-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    position: sticky;
-    top: -12px;
-    z-index: 2;
-    margin: -12px -12px 0;
-    padding: 12px 14px;
-    background: var(--bg-soft);
-    border-bottom: 1px solid var(--border);
-    font-size: 14px;
+    gap: 12px;
+    padding: 12px 2px;
+    font-size: 15px;
 }
+.editor-dialog-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.editor-dialog-tabs button {
+    flex: 1 1 125px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--panel-soft);
+    color: var(--muted-strong);
+    cursor: pointer;
+}
+.editor-dialog-tabs button[aria-selected="true"] {
+    color: var(--text);
+    border-color: var(--blue);
+    background: rgba(96, 165, 250, 0.14);
+    font-weight: 700;
+}
+.editor-dialog-panel { flex: 0 0 auto; }
 .editor-tools-toggle {
     position: fixed;
     right: 20px;
@@ -637,7 +675,6 @@ body.edit-mode .service-card {
 }
 .editor-tools-toggle:hover,
 .editor-tools-toggle:focus-visible { background: var(--panel-strong); }
-
 
 .edit-panels {
     display: grid;
@@ -1091,15 +1128,9 @@ textarea {
     font-size: 13px;
 }
 
-/* The floating drawer never changes #dashboard's size at any breakpoint.
-   On short/narrow screens it moves to a bottom sheet. */
+/* The editor stays centered at all viewport sizes. */
 @media (max-width: 760px) {
-    .edit-sidebar,
-    .edit-sidebar[data-side="left"] {
-        inset: auto 8px 8px 8px;
-        width: auto;
-        max-height: min(75vh, 650px);
-    }
+    .edit-sidebar { width: calc(100vw - 20px); max-height: 92dvh; }
     .editor-tools-toggle { right: 12px; bottom: 12px; }
 }
 
@@ -1383,4 +1414,46 @@ body.layout-large .card-icon { font-size: 48px; }
 @media (max-width: 760px) {
     #dashboard > .dashboard-section { flex-basis: 100% !important; }
     .section-resize-handle { display: none; }
+}
+
+/* V4.2.2: equal-height sections in each flex row; consistent service icon slots.
+   Each tile keeps a natural content height, instead of stretching to fill
+   an unusually tall neighboring section. The bookmark drop targets line up
+   along the bottom when Edit Mode is active. */
+.dashboard-section > .services-grid { flex: 0 0 auto; }
+.dashboard-section > .bookmark-drop-zone { margin-top: auto; }
+body { --service-icon-slot: 42px; --service-emoji-size: 40px; }
+body.layout-compact { --service-icon-slot: 28px; --service-emoji-size: 28px; }
+body.layout-large { --service-icon-slot: 48px; --service-emoji-size: 48px; }
+.service-card .card-icon,
+.preview-card .card-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--service-icon-slot);
+    height: var(--service-icon-slot);
+    min-width: var(--service-icon-slot);
+    font-size: var(--service-emoji-size);
+    line-height: 1;
+    overflow: visible;
+}
+.service-card .card-icon > span,
+.preview-card .card-icon > span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    line-height: 1;
+    white-space: nowrap;
+}
+.service-card .card-icon > .dashboard-icon-img,
+.preview-card .card-icon > .dashboard-icon-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    max-width: 100%;
+    object-fit: contain;
+    flex-shrink: 0;
 }

@@ -1,3 +1,13 @@
+## 4.2.2 — Centered editor & consistent section rows (2026-11-29)
+
+- Replace the edge-docked editing drawer with a centered, scrollable editor dialog. Add Host, Edit Section and Add Section are accessible as tabs; the dashboard keeps the same full width while editing.
+- Keep the popup hidden when entering Edit Mode to simplify section resizing. Open it via Editor tools or the section's + Add Host button; close via Close, Escape or the backdrop.
+- Stretch sections in each flex row to a shared bottom edge, even when different sections have different service counts.
+- Synchronize section header heights inside a visual row, keeping service-card start positions aligned when one heading wraps. Recompute on resize, width changes and dashboard rerender.
+- Normalize emoji and Dashboard Icons display slots to 42px in Normal, 28px in Compact, 48px in Large layout, independent of section width.
+- Keep bookmark drop zones aligned at the section bottom; preserve internal section reordering, bookmark imports, status checking and existing config/volume compatibility.
+- Extend Chromium offline visual tests to assert centered popup, tab switching, header and bottom alignment, card icon dimensions, width preservation and mobile responsiveness.
+
 ## 4.2.1 — Edit Mode layout stability (2026-11-29)
 
 - Fix a 380px Edit Mode sidebar column that reduced the dashboard width and changed section wrapping on exit.

@@ -106,14 +106,15 @@
         <div class="notice-icon">i</div>
         <div>
             <strong>Edit Mode Active</strong>
-            <p>Arrange sections at their final viewing widths. The floating editor tools do not change the dashboard size. Hide the tools to get an unobstructed view, or use + Add Host in a section to reopen them. Changes are saved and backed up automatically.</p>
+            <p>Arrange sections at their final viewing widths. The centered Add Host / Add Section dialog does not change the dashboard size. Open it with Editor tools or + Add Host; close it to arrange sections. Changes are saved and backed up automatically.</p>
         </div>
     </section>
 
     <div id="appLayout" class="app-layout">
         <main id="dashboard" class="dashboard" aria-live="polite"></main>
 
-        <aside id="editSidebar" class="edit-sidebar hidden" aria-label="Edit mode tools" data-side="right"></aside>
+        <div id="editorBackdrop" class="editor-backdrop hidden" aria-hidden="true"></div>
+        <aside id="editSidebar" class="edit-sidebar hidden" role="dialog" aria-modal="true" aria-labelledby="editorDialogTitle" tabindex="-1"></aside>
     </div>
 
     <section id="editPanels" class="edit-panels hidden" aria-label="Edit mode tools"></section>

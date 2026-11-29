@@ -1,3 +1,37 @@
+# DSdashboard V4.2.2 — centered editor and synchronized section heights
+
+**What changed:** Add Host / Edit Section / Add Section tools are now in a centered tabbed dialog (rather than a right or left sidebar). Sections sharing a row have the same bottom edge; section headers line up and service icons use a consistent 42/28/48px slot for Normal/Compact/Large layouts.
+
+## Local Dockhand upgrade (test environment)
+
+1. Back up `/opt/dsdashboard-v4/test-site` and `/opt/dsdashboard-v4/test-data` if you want an easy rollback.
+2. Extract this archive so `Dockerfile`, `server.js` and `site/` reside in `/opt/dsdashboard-v4/dsdashboard-main/`.
+3. Build on the Docker host Dockhand actually uses:
+
+```sh
+docker build --no-cache -t dsdashboard:v4.2.2-test /opt/dsdashboard-v4/dsdashboard-main
+```
+
+4. In Dockhand update the existing V4 test stack to `compose.dsdashboard-v4.2.2-test.yaml`. Keep `DASHBOARD_ADMIN_PASSWORD` configured in Dockhand and select **Recreate**. The service continues to use **port 8081**, `/opt/dsdashboard-v4/test-site:/site`, and `/opt/dsdashboard-v4/test-data:/data`.
+5. Open Edit Mode, click **Editor tools**, and switch between the three tabs. Use **+ Add Host** in a section to open the dialog with its section selected.
+6. Resize several sections so they share a row, with different numbers of services. Borders and card-header baselines should line up both in Edit Mode and normal mode.
+
+The popup is closed when entering Edit Mode, so it does not obstruct resizing. Click outside or press Escape to close it. It is not necessary to change `config.json` or your Docker environment. Use a hard refresh (`Ctrl+Shift+R`) if old frontend assets are cached by Chrome or Synology's reverse proxy.
+
+## Test commands
+
+```sh
+npm run check
+npm test
+npm run test:browser:offline
+```
+
+The Chromium test that opens a local HTTP server can depend on the CI/browser's navigation policy; the offline Chromium test exercises the rendered UI with a mock API.
+
+---
+
+# Previous installation notes (V4.2.1 and V4.1)
+
 # DSdashboard V4.2.1 — fixed Edit Mode layout
 
 This maintenance version replaces the fixed 380px editing column with floating, automatically positioned editing tools. Section widths and wrapping are now the same in Edit Mode and normal viewing mode; all other V4.2 features remain.
