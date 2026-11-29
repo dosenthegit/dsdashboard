@@ -1465,3 +1465,12 @@ body.layout-large { --service-icon-slot: 48px; --service-emoji-size: 48px; }
    Keep grids at intrinsic height: the shorter section retains blank space
    below its final row instead of stretching its cards vertically. */
 .dashboard-section > .services-grid { align-content: start; flex: 0 0 auto; }
+
+/* V4.2.5: favicon preview controls, visible only while editing. */
+.favicon-fetch-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin: 7px 0 13px;
+}
+.favicon-fetch-row .button { flex: 0 0 auto; font-size: 12px; padding: 8px 10px; }
+.favicon-fetch-status { color: var(--muted); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+.favicon-fetch-row [hidden] { display: none !important; }

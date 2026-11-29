@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { historySummary } = require("./status-checker");
+const { publicWebUrl, discoverFavicon, FaviconError } = require("./favicon-fetcher");
 
 const PORT = Number(process.env.PORT || 3000);
 const SITE_DIR = process.env.SITE_DIR || "/site";
@@ -18,6 +19,14 @@ const SECURITY_PATH = process.env.SECURITY_PATH || path.join(DATA_DIR, "security
 const HISTORY_PATH = process.env.HISTORY_PATH || path.join(DATA_DIR, "status-history.json");
 const ICON_CACHE_DIR = path.join(DATA_DIR, "icon-cache");
 const ICON_INDEX_FILE = path.join(ICON_CACHE_DIR, "catalog.json");
+const FAVICON_DIR = path.join(DATA_DIR, "favicon-cache");
+const FAVICON_INDEX = path.join(FAVICON_DIR, "index.json");
+const FAVICON_ENABLED = String(process.env.DASHBOARD_FAVICONS_ENABLED || "false").toLowerCase() === "true";
+const FAVICON_PATTERN = /^fav:([a-f0-9]{64})\.(png|ico|webp)$/;
+const FAVICON_FILE_PATTERN = /^([a-f0-9]{64})\.(png|ico|webp)$/;
+const FAVICON_MAX_FILES = 300;
+let activeFaviconFetches = 0;
+const faviconInFlight = new Map();
 const BACKUP_MAX_FILES = clampNumber(Number(process.env.BACKUP_MAX_FILES || 100), 5, 1000);
 const DASHBOARD_ICON_ORIGIN = "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@main";
 const ICON_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -54,6 +63,10 @@ const server = http.createServer(async (req, res) => {
         const parsedUrl = new URL(req.url, `http://${req.headers.host || "localhost"}`);
         const pathname = decodeURIComponent(parsedUrl.pathname);
 
+        if (pathname.startsWith("/favicons/")) {
+            await serveCachedFavicon(req, res, pathname);
+            return;
+        }
         if (pathname.startsWith("/icons/")) {
             await serveDashboardIcon(req, res, pathname);
             return;
@@ -126,6 +139,21 @@ async function handleApi(req, res, pathname) {
 
     const session = requireAuth(req, res);
     if (!session) return;
+
+    if (req.method === "GET" && pathname === "/api/favicon-settings") {
+        sendJson(res, 200, { enabled: FAVICON_ENABLED, publicWebsitesOnly: true, formats: ["png", "ico", "webp"] });
+        return;
+    }
+
+    if (req.method === "POST" && pathname === "/api/favicon") {
+        if (!requireCsrf(req, res, session)) return;
+        if (!FAVICON_ENABLED) {
+            sendJson(res, 403, { error: "Site favicon fetching is disabled. Enable DASHBOARD_FAVICONS_ENABLED in Docker Compose." });
+            return;
+        }
+        await handleFaviconFetch(req, res, session);
+        return;
+    }
 
     if (req.method === "GET" && pathname === "/api/icon-catalog") {
         const catalog = await getIconCatalog();
@@ -347,6 +375,7 @@ function ensureStartupFiles() {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
     fs.mkdirSync(ICON_CACHE_DIR, { recursive: true });
+    fs.mkdirSync(FAVICON_DIR, { recursive: true, mode: 0o700 });
 
     if (!fs.existsSync(CONFIG_PATH)) {
         console.log("Initializing missing runtime configuration...");
@@ -519,6 +548,7 @@ function cleanIcon(value, fallback) {
     if (!text || /[\u0000-\u001f\u007f]/.test(text)) return fallback;
     // Dashboard Icons slugs are often longer than 16 characters.
     if (/^di:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(text) && text.length <= 96) return text;
+    if (FAVICON_PATTERN.test(text)) return text;
     if (text.length > 16) return fallback;
     return text;
 }
@@ -750,6 +780,127 @@ async function getIconCatalog() {
         }
     })();
     try { return await iconCatalogInFlight; } finally { iconCatalogInFlight = null; }
+}
+
+// Site favicon files are content-addressed, never executable and never
+// fetched from the public image GET endpoint. Retrieval is strictly read-only.
+async function serveCachedFavicon(req, res, pathname) {
+    if (!["GET", "HEAD"].includes(req.method)) return sendJson(res, 405, { error: "Method not allowed" });
+    if (loadSecurityConfig().privateView && !getSession(req)) return sendJson(res, 401, { error: "Authentication required" });
+    const match = /^\/favicons\/([a-f0-9]{64}\.(?:png|ico|webp))$/.exec(pathname);
+    if (!match) return sendJson(res, 404, { error: "Icon not found" });
+    const filepath = path.join(FAVICON_DIR, match[1]);
+    let stat;
+    try { stat = fs.lstatSync(filepath); }
+    catch (_) { return sendJson(res, 404, { error: "Icon not found" }); }
+    if (!stat.isFile() || stat.size > 128 * 1024) return sendJson(res, 404, { error: "Icon not found" });
+    const ext = path.extname(filepath);
+    res.writeHead(200, {
+        "Content-Type": MIME_TYPES.get(ext),
+        "Content-Length": stat.size,
+        "Cache-Control": "public, max-age=604800, immutable",
+        "Content-Security-Policy": "default-src 'none'; sandbox"
+    });
+    if (req.method === "HEAD") return res.end();
+    fs.createReadStream(filepath).pipe(res);
+}
+
+function cachedFavicon(origin) {
+    const index = readJsonFile(FAVICON_INDEX, { origins: {} });
+    const entry = index?.origins?.[origin];
+    if (!entry || !FAVICON_PATTERN.test(entry.icon || "")) return null;
+    const match = entry.icon.match(FAVICON_PATTERN);
+    const filename = `${match[1]}.${match[2]}`;
+    try {
+        const stat = fs.lstatSync(path.join(FAVICON_DIR, filename));
+        if (stat.isFile() && stat.size <= 128 * 1024) return entry.icon;
+    } catch (_) { /* stale index */ }
+    return null;
+}
+
+function cacheFavicon(origin, result) {
+    const hash = crypto.createHash("sha256").update(result.bytes).digest("hex");
+    const filename = `${hash}.${result.format}`;
+    const icon = `fav:${filename}`;
+    const filepath = path.join(FAVICON_DIR, filename);
+    if (!fs.existsSync(filepath)) {
+        const temp = path.join(FAVICON_DIR, `.favicon-${process.pid}-${crypto.randomBytes(8).toString("hex")}`);
+        try {
+            fs.writeFileSync(temp, result.bytes, { flag: "wx", mode: 0o600 });
+            fs.renameSync(temp, filepath);
+        } finally {
+            if (fs.existsSync(temp)) fs.unlinkSync(temp);
+        }
+    }
+    const index = readJsonFile(FAVICON_INDEX, { origins: {} });
+    if (!index || typeof index !== "object" || !index.origins || typeof index.origins !== "object") {
+        throw new Error("Invalid favicon cache index");
+    }
+    index.origins[origin] = { icon, fetchedAt: Date.now() };
+    // Limit metadata size; keep the most recently accessed sites.
+    const entries = Object.entries(index.origins).sort((a, b) => (b[1]?.fetchedAt || 0) - (a[1]?.fetchedAt || 0));
+    index.origins = Object.fromEntries(entries.slice(0, 500));
+    writeJsonAtomic(FAVICON_INDEX, index, 0o600);
+    pruneFaviconCache();
+    return icon;
+}
+
+function pruneFaviconCache() {
+    const config = readJsonFile(CONFIG_PATH, { sections: [] });
+    const referenced = new Set();
+    for (const section of config.sections || []) {
+        for (const host of section.items || []) {
+            const match = String(host.icon || "").match(FAVICON_PATTERN);
+            if (match) referenced.add(`${match[1]}.${match[2]}`);
+        }
+    }
+    const index = readJsonFile(FAVICON_INDEX, { origins: {} });
+    for (const entry of Object.values(index.origins || {})) {
+        const match = String(entry?.icon || "").match(FAVICON_PATTERN);
+        if (match) referenced.add(`${match[1]}.${match[2]}`);
+    }
+    const files = fs.readdirSync(FAVICON_DIR).filter(name => FAVICON_FILE_PATTERN.test(name));
+    if (files.length <= FAVICON_MAX_FILES) return;
+    const unused = files.filter(name => !referenced.has(name))
+        .map(name => ({ name, time: fs.statSync(path.join(FAVICON_DIR, name)).mtimeMs }))
+        .sort((a, b) => a.time - b.time);
+    for (const file of unused.slice(0, Math.max(0, files.length - FAVICON_MAX_FILES))) {
+        fs.unlinkSync(path.join(FAVICON_DIR, file.name));
+    }
+}
+
+async function handleFaviconFetch(req, res, session) {
+    const now = Date.now();
+    const times = (session.faviconFetchTimes || []).filter(time => now - time < 10 * 60 * 1000);
+    if (times.length >= 20) return sendJson(res, 429, { error: "Favicon request limit reached. Try again later." });
+    times.push(now);
+    session.faviconFetchTimes = times;
+    const body = await readJsonBody(req);
+    const website = publicWebUrl(body.url);
+    if (body.refresh !== undefined && typeof body.refresh !== "boolean") throw new FaviconError(400, "Invalid refresh option.");
+    const origin = website.origin;
+    if (!body.refresh) {
+        const existing = cachedFavicon(origin);
+        if (existing) return sendJson(res, 200, { icon: existing, cached: true });
+    }
+    if (activeFaviconFetches >= 3 && !faviconInFlight.has(origin)) {
+        return sendJson(res, 429, { error: "Too many favicon downloads running. Try again." });
+    }
+    let request = faviconInFlight.get(origin);
+    if (!request) {
+        activeFaviconFetches += 1;
+        request = discoverFavicon(origin).then(result => cacheFavicon(origin, result))
+            .finally(() => { activeFaviconFetches -= 1; faviconInFlight.delete(origin); });
+        faviconInFlight.set(origin, request);
+    }
+    try {
+        const icon = await request;
+        sendJson(res, 200, { icon, cached: false });
+    } catch (error) {
+        if (error instanceof FaviconError) return sendJson(res, error.status, { error: error.message });
+        console.warn("Favicon lookup failed:", error.message);
+        sendJson(res, 502, { error: "Unable to download this website icon." });
+    }
 }
 
 async function serveDashboardIcon(req, res, pathname) {

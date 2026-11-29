@@ -1,3 +1,6 @@
+> **4.2.5 release (2026-11-29):** Optional secure favicon discovery for public websites in Add Host and bookmark drag-and-drop. Admin-only, CSRF-protected, DNS-pinned, off by default and cached in `/data/favicon-cache`. See [`docs/SECURE_FAVICONS.md`](docs/SECURE_FAVICONS.md) and `APPLY_INSTRUCTIONS.md`. **V4.2.4 remains the stable baseline and rollback version.**
+
+> **4.2.4 release (2026-11-29):** Fixed a V4.2.3 regression where service tiles stopped expanding to fill a wide section. Normal, Compact and Large views now use `auto-fit` CSS grids: sparse sections are fluid horizontally while card-row height alignment remains intact. See `APPLY_INSTRUCTIONS.md` for the Dockhand test upgrade.
 
 # DSDashboard
 
@@ -15,6 +18,7 @@ A lightweight, self-hosted service dashboard with service search, favorites, Das
 - **3.3 · Security:** optional password-protected **viewing** (in addition to protected editing), session cookies, CSRF protection, rate limiting and scrypt password hashes
 - **3.3 · Reliability:** configuration backups before saves/restores, retention (default last 100), validation and a preview before restoring
 - **3.3 · CI:** Node API/status-check tests and a headless Chrome integration test run **before** publishing the Docker image
+- **4.2.5 · Optional safe favicon download:** admin-only website icon suggestions (public domains only), persisted locally, manual icon choices retained, disabled by default
 - **4.2.4 · Fluid service-card widths:** one or two cards use the entire available section width again, while 4.2.3's aligned card heights remain intact
 - **4.2.2 · Centered editor and aligned rows:** Add Host / Edit Section / Add Section tabs, equal-height section rows, consistent service icon slots
 - **4.2 · Resizable sections:** drag a handle to any section width, freely arrange several sections per row, and keep saved widths across devices (with automatic wrapping on small screens)
@@ -70,7 +74,7 @@ The layout wraps to the next row when there is not enough room, and cards remain
 4. Confirm or adjust the **name, URL, destination section and icon** in the **Add Bookmark** dialog. Advanced options are available for the unique ID and health checks.
 5. Press **Add Bookmark** to save. Duplicate URLs are flagged and require explicit confirmation before saving.
 
-The link is **never saved on drop alone**. Browser drag data supplies the initial title where available; otherwise DSdashboard uses the hostname. Recognized services may receive a suggested Dashboard Icon, which you can change. The feature accepts a single `http://` or `https://` URL without embedded credentials and does not fetch metadata from the destination. It does **not** import a browser bookmark folder or an exported bookmarks HTML file. Support for dragging from bookmark bars may vary with browser and operating system; the existing **Add Host** form remains available as an alternative.
+The link is **never saved on drop alone**. Browser drag data supplies the initial title where available; otherwise DSdashboard uses the hostname. Recognized services may receive a suggested Dashboard Icon, which you can change. The feature accepts a single `http://` or `https://` URL without embedded credentials. Starting with V4.2.5, an explicitly enabled **admin-only** backend can optionally discover and locally save the site's public favicon; this is disabled by default and never fetches local/intranet websites. See `docs/SECURE_FAVICONS.md`. It does **not** import a browser bookmark folder or an exported bookmarks HTML file. Support for dragging from bookmark bars may vary with browser and operating system; the existing **Add Host** form remains available as an alternative.
 
 This feature does not alter the configuration format, Docker volumes, API or health-check behavior. Existing emoji/Dashboard Icons values and internal drag-and-drop sorting continue to work. Test locally before publishing a new image.
 

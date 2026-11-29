@@ -1,3 +1,12 @@
+## 4.2.5 — Safe optional website favicons (2026-11-29)
+
+- Builds strictly on the verified V4.2.4 baseline; no changes to section sizing, card layout, status or bookmark data model.
+- New server-side favicon discovery and local content-addressed cache (`/data/favicon-cache`); only PNG, ICO and WebP are accepted.
+- Automatic favicon suggestion for browser bookmark drops and manual Add Host URL changes; a **Fetch site favicon** action is available on host forms, and manual selections are respected.
+- Fetch endpoint is administrator-only, CSRF protected, rate limited and **off by default**. The V4.2.5 Dockhand test Compose opts in explicitly.
+- Public-DNS-only outbound fetches with DNS pinning, per-hop redirect revalidation, HTTPS certificate verification and strict time/size/concurrency limits. Private, local and reserved addresses, custom ports, credentials and SVG are refused.
+- New security, caching and UI regression tests; no new Docker privileges or volumes.
+
 ## 4.2.4 — Fluid service-card widths restored (2026-11-29)
 
 - Fix regression introduced in 4.2.3: empty CSS grid columns no longer reserve space next to a few service cards in a wide section.

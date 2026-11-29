@@ -39,7 +39,7 @@ async function main() {
                 removeItem: k => data.delete(k)
             }});
             window.__mockApi = {
-                authenticated: false, privateView: false, csrfToken: 'example-csrf',
+                authenticated: false, privateView: false, csrfToken: 'example-csrf', faviconRequests: [],
                 config: { sections: [{ id: 'servers', title: 'Servers', icon: '🖥️', color: 'blue', items: [
                     { id:'proxmox', name:'Proxmox VE', url:'https://example.com', icon:'di:proxmox', checkType:'http', tlsWarnDays: 30 },
                     { id:'docker', name:'Docker', url:'https://example.org', icon:'🐳', checkType:'http', tlsWarnDays: 30 }
@@ -66,6 +66,13 @@ async function main() {
                 else if (pathname === '/api/logout') {m.authenticated=false;body={success:true};}
                 else if (pathname === '/api/save-config') {m.config=JSON.parse(opts.body);body={config:m.config,success:true};}
                 else if (pathname === '/api/icon-catalog') body={icons:Array.from({length:130},(_,i)=>'icon-'+i),formats:{}};
+                else if (pathname === '/api/favicon-settings') body={enabled:true,publicWebsitesOnly:true,formats:['png','ico','webp']};
+                else if (pathname === '/api/favicon') {
+                    const requested = JSON.parse(opts.body);
+                    m.faviconRequests.push(requested);
+                    if (requested.url.includes('localhost')) {status=400;body={error:'Only public DNS names are allowed'};}
+                    else body={icon:'fav:'+'a'.repeat(64)+'.png',cached:true};
+                }
                 else {body={error:'Unknown mock route '+pathname};status=404;}
                 return new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}});
             };
@@ -165,10 +172,15 @@ async function main() {
         assert.equal(await cdp.eval(`document.querySelector('#bookmarkHostForm #bookmarkHostName')?.value`), 'My Router');
         assert.equal(await cdp.eval(`document.querySelector('#bookmarkHostForm #bookmarkHostUrl')?.value`), 'https://admin.example.net/ui');
         assert.equal(await cdp.eval(`document.querySelector('#bookmarkSectionIndex')?.value`), '0');
+        // V4.2.5: a bookmark automatically obtains a safely cached local favicon.
+        await waitUntil(async () => cdp.eval(`document.querySelector('#bookmarkHostIcon')?.value === 'fav:'+'a'.repeat(64)+'.png'`), "bookmark favicon selected");
+        // In this about:blank test browser, image URLs cannot load. The icon
+        // selection is persisted; the real /favicons/ endpoint is API-tested.
         assert.equal(await cdp.eval(`document.querySelector('#bookmarkDuplicateWarning') === null`), true);
         await cdp.eval(`document.querySelector('#bookmarkHostForm').requestSubmit()`);
         await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[0].items.length === 3 && document.querySelector('#modalOverlay').classList.contains('hidden')`), "bookmark saved");
         assert.equal(await cdp.eval(`window.__mockApi.config.sections[0].items[2].url`), 'https://admin.example.net/ui');
+        assert.equal(await cdp.eval(`window.__mockApi.config.sections[0].items[2].icon`), 'fav:'+'a'.repeat(64)+'.png');
 
         // Firefox: text/x-moz-url, including its bookmark title. Duplicates require opt-in.
         await cdp.eval(String.raw`(() => {
@@ -256,6 +268,13 @@ async function main() {
         assert.ok(centerAfterAddHost.dx<1 && centerAfterAddHost.dy<1,JSON.stringify(centerAfterAddHost));
         assert.equal(await cdp.eval(`document.querySelector('#newHostSection').value`),'1');
         assert.equal(await cdp.eval(`document.querySelector('#editSidebar').classList.contains('hidden')`),false);
+        // Manual Add Host: favicon is proposed on URL change, but a user's
+        // subsequent explicit icon selection must not be overwritten.
+        await cdp.eval(`document.querySelector('#newHostUrl').value='https://news.example.net/page'; document.querySelector('#newHostUrl').dispatchEvent(new Event('change',{bubbles:true}));`);
+        await waitUntil(async () => cdp.eval(`document.querySelector('#newHostIcon').value === 'fav:'+'a'.repeat(64)+'.png'`), 'manual host favicon selected');
+        await cdp.eval(`document.querySelector('#newHostIcon').value='🌍';document.querySelector('#newHostIcon').dispatchEvent(new Event('change',{bubbles:true}));`);
+        await cdp.eval(`document.querySelector('#newHostUrl').value='https://different.example.net/';document.querySelector('#newHostUrl').dispatchEvent(new Event('change',{bubbles:true}));`);
+        assert.equal(await cdp.eval(`document.querySelector('#newHostIcon').value`), '🌍');
         await cdp.eval(`document.querySelector('.editor-drawer-header button').click()`);
         const twoColumnLayout = await cdp.eval(`(() => { const [a,b] = [...document.querySelectorAll('.dashboard-section')].map(s=>s.getBoundingClientRect()); return {sameRow: Math.abs(a.top-b.top) < 2, aWidth:a.width, bWidth:b.width, gap:b.left-a.right, dashboardWidth:document.querySelector('#dashboard').getBoundingClientRect().width};})()`);
         assert.equal(twoColumnLayout.sameRow, true, JSON.stringify(twoColumnLayout));
@@ -536,7 +555,7 @@ async function main() {
             JSON.stringify(mobileDrawer));
         assert.ok(mobileDrawer.dashWidth>0);
         assert.deepEqual(cdp.exceptions, []);
-        console.log("Offline Chromium UI test passed: fluid 1/2/7-card widths in all layouts, matched 6-vs-7 card heights, edit/view layout parity, centered modal, section rows, icons, bookmarks, reorder, resizing and mobile wrap.");
+        console.log("Offline Chromium UI test passed: favicon import and manual icon choice, fluid 1/2/7-card widths in all layouts, matched 6-vs-7 card heights, edit/view layout parity, centered modal, section rows, icons, bookmarks, reorder, resizing and mobile wrap.");
     } finally {
         if (cdp) cdp.close();
         browser.kill('SIGTERM');

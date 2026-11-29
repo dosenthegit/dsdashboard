@@ -82,16 +82,33 @@
     const ALL_SECTION_ICONS = [...new Set([...SECTION_ICONS, ...DASHBOARD_ICONS])];
     const DASHBOARD_ICON_CDN = "/icons/";
     const DASHBOARD_ICON_PATTERN = /^di:([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+    const FAVICON_PATTERN = /^fav:([a-f0-9]{64})\.(png|ico|webp)$/;
+    let faviconSettingsPromise = null;
+
+    function iconIsFavicon(value) {
+        return FAVICON_PATTERN.test(String(value || ""));
+    }
+
+    function faviconSettings() {
+        if (!faviconSettingsPromise) {
+            faviconSettingsPromise = apiFetch("/api/favicon-settings")
+                .catch(() => ({ enabled: false }));
+        }
+        return faviconSettingsPromise;
+    }
 
     function iconIsDashboard(value) {
         return DASHBOARD_ICON_PATTERN.test(String(value || ""));
     }
 
     function iconLabel(value) {
-        return iconIsDashboard(value) ? `Dashboard Icons: ${value.slice(3)}` : value;
+        return iconIsFavicon(value) ? "Website favicon (saved locally)" :
+            iconIsDashboard(value) ? `Dashboard Icons: ${value.slice(3)}` : value;
     }
 
     function iconUrl(value) {
+        const saved = String(value || "").match(FAVICON_PATTERN);
+        if (saved) return `/favicons/${saved[1]}.${saved[2]}`;
         const match = String(value || "").match(DASHBOARD_ICON_PATTERN);
         return match ? `${DASHBOARD_ICON_CDN}${match[1]}.${dashboardIconFormats.get(match[1]) || "svg"}` : null;
     }
@@ -106,10 +123,18 @@
         const img = document.createElement("img");
         img.className = "dashboard-icon-img";
         img.src = url;
-        img.alt = value.slice(3).replace(/-/g, " ");
+        img.alt = iconIsFavicon(value) ? "Website icon" : value.slice(3).replace(/-/g, " ");
         img.loading = "lazy";
         img.referrerPolicy = "no-referrer";
         img.onerror = () => {
+            // A missing local favicon must not trigger a remote or alternate fetch.
+            if (iconIsFavicon(value)) {
+                const replacement = document.createElement("span");
+                replacement.textContent = fallback;
+                replacement.title = "Saved favicon unavailable; check /data/favicon-cache";
+                img.replaceWith(replacement);
+                return;
+            }
             // Some upstream icons have only a PNG or WebP version.
             const current = img.getAttribute("src") || "";
             const slug = value.slice(3);
@@ -196,6 +221,7 @@
             }
             select.value = value;
             onSelect();
+            select.dispatchEvent(new Event("change", { bubbles: true }));
             updateGrid();
         }
         function changeTab(next) {
@@ -1207,6 +1233,8 @@
         preview.id = "newHostPreview";
         form.appendChild(preview);
 
+        attachFaviconFinder(form, () => updateHostPreview(form, preview), { autoOnUrlChange: true });
+
         const submit = createButton("+ Add Host", "button button-primary full-width", null, "submit");
         form.appendChild(submit);
 
@@ -1231,6 +1259,85 @@
         panel.appendChild(form);
         updateHostPreview(form, preview);
         return panel;
+    }
+
+    // Favicon discovery is opt-in at the container level, admin-only on the API,
+    // and never contacts an external image host from the browser itself.
+    function attachFaviconFinder(form, onIconChange, options = {}) {
+        const urlInput = form.querySelector("#newHostUrl, #bookmarkHostUrl, #hostUrl");
+        const iconSelect = form.querySelector("#newHostIcon, #bookmarkHostIcon, #hostIcon");
+        if (!urlInput || !iconSelect) return { loadAutomatically: () => {} };
+        const row = document.createElement("div");
+        row.className = "favicon-fetch-row";
+        const button = createButton("↻ Fetch site favicon", "button button-secondary", () => { void fetchFavicon(true); });
+        const info = document.createElement("span");
+        info.className = "favicon-fetch-status";
+        info.setAttribute("role", "status");
+        info.textContent = "Public websites only · PNG, ICO or WebP · saved locally";
+        row.append(button, info);
+        iconSelect.closest(".form-field")?.after(row);
+        let requestNumber = 0;
+        let manuallyChangedIcon = false;
+        iconSelect.addEventListener("change", () => {
+            manuallyChangedIcon = true;
+            requestNumber++;
+            info.textContent = "Manual icon selected; automatic favicon detection paused.";
+        });
+        urlInput.addEventListener("input", () => { requestNumber++; });
+
+        async function fetchFavicon(force) {
+            if (!state.editMode || !state.authenticated) return;
+            const settings = await faviconSettings();
+            if (!settings.enabled) {
+                info.textContent = "Automatic favicon fetching is disabled in Docker Compose.";
+                return;
+            }
+            const url = urlInput.value.trim();
+            let website;
+            try {
+                website = new URL(url);
+                if (!["http:", "https:"].includes(website.protocol) || website.username || website.password || !website.hostname.includes(".")) {
+                    if (force) info.textContent = "Enter a public HTTP(S) website URL first.";
+                    return;
+                }
+            } catch (_) {
+                if (force) info.textContent = "Enter a public HTTP(S) website URL first.";
+                return;
+            }
+            if (!force && manuallyChangedIcon) return;
+            const number = ++requestNumber;
+            button.disabled = true;
+            info.textContent = "Checking website favicon…";
+            try {
+                const result = await apiFetch("/api/favicon", { method: "POST", body: { url, refresh: force } });
+                if (!form.isConnected || number !== requestNumber || urlInput.value.trim() !== url ||
+                    (!force && manuallyChangedIcon)) return;
+                if (!FAVICON_PATTERN.test(result.icon || "")) throw new Error("Server returned an invalid icon.");
+                if (![...iconSelect.options].some(option => option.value === result.icon)) {
+                    iconSelect.add(new Option("Website favicon (saved locally)", result.icon));
+                }
+                iconSelect.value = result.icon;
+                onIconChange();
+                info.textContent = result.cached ? "Website icon loaded from local cache." : "Website icon saved locally.";
+            } catch (error) {
+                if (form.isConnected && number === requestNumber) {
+                    info.textContent = error.status === 404 ? "No supported favicon found; existing icon kept." :
+                        `Favicon not used: ${error.message}`;
+                }
+            } finally {
+                if (form.isConnected) button.disabled = false;
+            }
+        }
+        if (options.autoOnUrlChange) {
+            urlInput.addEventListener("change", () => { void fetchFavicon(false); });
+        }
+        void faviconSettings().then(settings => {
+            if (!form.isConnected) return;
+            button.hidden = !settings.enabled;
+            info.textContent = settings.enabled ? "Only public websites · cached in /data · local hosts blocked" :
+                "Favicon fetching is disabled (DASHBOARD_FAVICONS_ENABLED=false).";
+        });
+        return { loadAutomatically: () => fetchFavicon(false) };
     }
 
     function appendCheckFields(form, prefix, item = {}) {
@@ -1867,6 +1974,7 @@
         const preview = content.querySelector("#hostLivePreview");
         const iconSelect = content.querySelector("#hostIcon");
         content.querySelector("#hostIconGrid").appendChild(mountIconPicker(iconSelect, () => updateHostPreview(form, preview)));
+        attachFaviconFinder(form, () => updateHostPreview(form, preview), { autoOnUrlChange: true });
         form.addEventListener("input", () => updateHostPreview(form, preview));
         iconSelect.addEventListener("change", () => updateHostPreview(form, preview));
         updateHostPreview(form, preview);
@@ -2343,6 +2451,7 @@
         form.append(actions);
         const preview = content.querySelector("#bookmarkHostPreview");
         content.querySelector("#bookmarkIconPicker").append(mountIconPicker(form.querySelector("#bookmarkHostIcon"), update));
+        const faviconFinder = attachFaviconFinder(form, update, { autoOnUrlChange: true });
         function update() {
             updateHostPreview(form, preview);
             const duplicate = findBookmarkDuplicate(form.querySelector("#bookmarkHostUrl").value);
@@ -2388,6 +2497,7 @@
         content.querySelector(".modal-close").addEventListener("click", closeModal);
         update();
         form.querySelector("#bookmarkHostName").focus();
+        void faviconFinder.loadAutomatically();
     }
 
     function handleSectionDragOver(event) {

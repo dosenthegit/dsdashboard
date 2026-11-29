@@ -1,148 +1,28 @@
-# DSdashboard V4.2.4 — full-width service cards in flexible sections
+# DSdashboard V4.2.5 — optional secure website favicons
 
-In V4.2.3 the service grid's `auto-fill` reserved empty columns, so a section
-with only one or two hosts showed small cards on the left and unused space to
-the right. V4.2.4 changes the service grid to `auto-fit`. Now a single service
-card can fill the section's full width and two cards each use about half of it.
-The synchronized heights of cards in side-by-side sections remain supported.
+This release is based on our **stable V4.2.4 baseline** and retains its layout, responsive cards, centered editor and bookmark import.
 
-## Upgrade the Dockhand V4 test stack
+## Upgrade the existing Dockhand test stack
 
-1. Optionally back up `/opt/dsdashboard-v4/test-site` and `/opt/dsdashboard-v4/test-data`.
-2. Unzip this archive so `Dockerfile`, `server.js` and `site/` are under `/opt/dsdashboard-v4/dsdashboard-main/`.
-3. Build the image **on the Docker host Dockhand uses**:
+1. Back up `/opt/dsdashboard-v4/test-site` and `/opt/dsdashboard-v4/test-data` if desired.
+2. Unzip so `server.js`, `favicon-fetcher.js`, `Dockerfile`, `site/`, etc. reside under `/opt/dsdashboard-v4/dsdashboard-main/`.
+3. Build the new test image **on the Docker host Dockhand uses**:
 
 ```sh
-docker build --no-cache -t dsdashboard:v4.2.4-test /opt/dsdashboard-v4/dsdashboard-main
+docker build --no-cache -t dsdashboard:v4.2.5-test /opt/dsdashboard-v4/dsdashboard-main
 ```
 
-4. Replace your existing test stack's Compose with `compose.dsdashboard-v4.2.4-test.yaml` and choose **Recreate**, keeping the configured `DASHBOARD_ADMIN_PASSWORD`.
-5. Open a full-width section containing one or two hosts and check that the cards use the available width. Then verify a row of two resized sections containing six versus seven hosts in Normal, Compact and Large modes. Test in both Edit Mode and normal view.
-6. Hard refresh the browser (`Ctrl+Shift+R`) if a previous stylesheet remains cached.
+4. Replace the test stack in Dockhand with `compose.dsdashboard-v4.2.5-test.yaml` (or the included `compose.test.yaml`) and choose **Recreate**. Keep your existing `DASHBOARD_ADMIN_PASSWORD`. The Compose file **explicitly enables** `DASHBOARD_FAVICONS_ENABLED: "true"`.
+5. Use your existing **port 8081** and volumes `/opt/dsdashboard-v4/test-site:/site` and `/opt/dsdashboard-v4/test-data:/data`. No migration is needed.
+6. In Edit Mode, drag an ordinary public-site bookmark (e.g. Aftonbladet) into a section and look for **Website icon saved locally**. Before clicking Add Bookmark, you can still pick a different icon. In Add Host, enter the same site URL and move focus out of the URL field. For existing hosts, use **Fetch site favicon**.
+7. Verify that the icon remains after a reload/recreate. Also test an internal URL (for example `https://nas.local`): favicon fetching should be rejected and the selected icon unchanged.
+8. Use `Ctrl+Shift+R` if you still see old JavaScript/CSS.
 
-Port `8081` and volumes `/opt/dsdashboard-v4/test-site:/site` and `/opt/dsdashboard-v4/test-data:/data` are unchanged. No `config.json` migration or backend change is required.
+**Security:** The functionality is disabled unless explicitly enabled by environment variable. It downloads **public website raster icons only** using a pinned, validated public DNS resolution. No private/VLAN/metadata IP targets, SVG, custom ports or weak HTTPS certificates are permitted. See `docs/SECURE_FAVICONS.md` for details and limitations.
 
-```sh
-npm run check
-npm test
-npm run test:browser:offline
-```
+**Backup:** downloaded files live in `/data/favicon-cache` (inside existing `/data` mount). The normal config backup includes icon IDs, but copying the **whole `/data` directory** is required to move actual favicon images to another host.
 
----
-
-# DSdashboard V4.2.3 — equal-height service cards across section rows
-
-This release builds on V4.2.2. Service cards in **sections on the same horizontal row** now use the same height, including when one section contains **6 cards** and another **7 cards**. Icons and status footers align by row. If the sections have unequal counts, extra space remains below the shorter grid. The service grid's `auto-fill` columns also prevent sparse sections from stretching their remaining cards just because they have fewer services. Card widths remain responsive to each section's freely selected width.
-
-## Upgrade your existing Dockhand V4 test stack
-
-1. Optionally back up `/opt/dsdashboard-v4/test-site` and `/opt/dsdashboard-v4/test-data`.
-2. Unzip so the source files sit under `/opt/dsdashboard-v4/dsdashboard-main/`.
-3. Build the image on the SAME Docker host Dockhand uses:
-
-```sh
-docker build --no-cache -t dsdashboard:v4.2.3-test /opt/dsdashboard-v4/dsdashboard-main
-```
-
-4. In Dockhand update the existing test stack to `compose.dsdashboard-v4.2.3-test.yaml`; keep your existing `DASHBOARD_ADMIN_PASSWORD` and choose **Recreate**. Use the existing test mounts `/opt/dsdashboard-v4/test-site:/site` and `/opt/dsdashboard-v4/test-data:/data`, and port `8081`. Do not copy your real runtime configuration into the source archive.
-5. Resize two sections onto a single row. In Edit Mode and viewing mode verify consistent card heights with unequal card counts (e.g. 6/7), and check Normal / Compact / Large modes. Reload the page to verify the saved section sizes still apply. Use Ctrl+Shift+R if old frontend assets remain cached.
-
-No configuration migration is needed. V4.2.3 modifies only frontend CSS/JavaScript, tests and documentation; all backend APIs, status checking and security settings remain unchanged. All UI tests use mocked browser APIs and do not send real requests to your services.
-
-### Local validation
-
-```sh
-npm run check
-npm test
-npm run test:browser:offline
-npm run test:browser
-```
-
----
-
-# DSdashboard V4.2.2 — centered editor and synchronized section heights
-
-**What changed:** Add Host / Edit Section / Add Section tools are now in a centered tabbed dialog (rather than a right or left sidebar). Sections sharing a row have the same bottom edge; section headers line up and service icons use a consistent 42/28/48px slot for Normal/Compact/Large layouts.
-
-## Local Dockhand upgrade (test environment)
-
-1. Back up `/opt/dsdashboard-v4/test-site` and `/opt/dsdashboard-v4/test-data` if you want an easy rollback.
-2. Extract this archive so `Dockerfile`, `server.js` and `site/` reside in `/opt/dsdashboard-v4/dsdashboard-main/`.
-3. Build on the Docker host Dockhand actually uses:
-
-```sh
-docker build --no-cache -t dsdashboard:v4.2.2-test /opt/dsdashboard-v4/dsdashboard-main
-```
-
-4. In Dockhand update the existing V4 test stack to `compose.dsdashboard-v4.2.2-test.yaml`. Keep `DASHBOARD_ADMIN_PASSWORD` configured in Dockhand and select **Recreate**. The service continues to use **port 8081**, `/opt/dsdashboard-v4/test-site:/site`, and `/opt/dsdashboard-v4/test-data:/data`.
-5. Open Edit Mode, click **Editor tools**, and switch between the three tabs. Use **+ Add Host** in a section to open the dialog with its section selected.
-6. Resize several sections so they share a row, with different numbers of services. Borders and card-header baselines should line up both in Edit Mode and normal mode.
-
-The popup is closed when entering Edit Mode, so it does not obstruct resizing. Click outside or press Escape to close it. It is not necessary to change `config.json` or your Docker environment. Use a hard refresh (`Ctrl+Shift+R`) if old frontend assets are cached by Chrome or Synology's reverse proxy.
-
-## Test commands
-
-```sh
-npm run check
-npm test
-npm run test:browser:offline
-```
-
-The Chromium test that opens a local HTTP server can depend on the CI/browser's navigation policy; the offline Chromium test exercises the rendered UI with a mock API.
-
----
-
-# Previous installation notes (V4.2.1 and V4.1)
-
-# DSdashboard V4.2.1 — fixed Edit Mode layout
-
-This maintenance version replaces the fixed 380px editing column with floating, automatically positioned editing tools. Section widths and wrapping are now the same in Edit Mode and normal viewing mode; all other V4.2 features remain.
-
-Build on the Docker host running Dockhand:
-
-```bash
-docker build --no-cache -t dsdashboard:v4.2.1-test /opt/dsdashboard-v4/dsdashboard-main
-```
-
-Use the provided `compose.dsdashboard-v4.2.1-test.yaml` in the existing test stack (image `dsdashboard:v4.2.1-test`, `pull_policy: never`, port `8081`, test volumes unchanged) and select Recreate.
-
-Inside Edit Mode, click **✕ Hide** or on the dashboard to close the floating editor panel; click **✎ Editor tools** to restore it. **+ Add Host** in a section opens it and moves it to the opposite side. On mobile it docks as a bottom sheet.
-
-**Note:** The new sidebar overlays the page instead of shrinking it. You may need to hide the editor tools to see and interact with a covered right-side section. This is intentional: the layout preview remains accurate. No data migration is needed. Keep backup copies of test data and configuration before upgrading.
-
----
-
-# DSdashboard 4.1 – installation and upgrade guide
-
-This archive contains the **complete** updated DSdashboard 4.1.0 source tree (all V4 features retained, plus bookmark drag-and-drop), including frontend, Node backend, tests and GitHub Actions workflow.
-
-## Publishing to your existing GitHub repository
-
-1. Back up the existing GitHub repository (or make a protected tag/branch).
-2. Extract the archive, then copy its files into the corresponding paths in your repository. Do **not** upload your personal runtime `.env`, `site/config.json` from the running installation or the `data/` directory.
-3. Review the changes (`git diff`) before pushing to `main`.
-4. The CI `verify` job now runs JavaScript/DOM checks, backend tests and two headless Chromium UI tests. Publishing to Docker Hub/GHCR runs only if those checks pass.
-5. Pull and recreate the running container after the new image is published.
-
-## Deployment via Docker Hub
-
-From the directory containing `compose.hub.yaml` and your existing `.env`:
-
-```sh
-# Back up persistent runtime data first (site/, data/, .env).
-docker compose -f compose.hub.yaml pull
-docker compose -f compose.hub.yaml up -d
-```
-
-For a source-code build use `docker compose up -d --build` instead.
-
-The `/site` volume contains runtime `config.json` and `status.json`; `/data` stores security settings and backups. The frontend is served from `/app/public`, bundled inside the new image. **Never delete or overwrite your real `/site` and `/data` volumes when upgrading.**
-
-## Optional settings
-
-In `.env`, you can add `BACKUP_MAX_FILES=100`. For brand new installations, `DASHBOARD_PRIVATE_VIEW=true` makes dashboard viewing require login from the first start. For existing installations, enable the private viewing checkbox under Security in Edit Mode; changing `.env` alone does not override an existing `/data/security.json`.
-
-Health history starts collecting at first deployment in `/data/status-history.json` and uses up to 31 days of hourly aggregates. Dashboard Icons are cached under `/data/icon-cache/`. The check worker now treats HTTP 4xx/5xx as Offline unless you explicitly configure an expected response code on that service. For self-signed or internally issued TLS certificates, configure trust correctly, or as a last resort set `STATUS_INSECURE_TLS=true` (affects all HTTPS checks).
+**Rollback:** restore the V4.2.4 image/tag and corresponding Compose. Existing section and host layouts are unchanged, but V4.2.4 does not understand the new `fav:` icon values (select prior icons if rolling back).
 
 ## Tests
 
@@ -150,30 +30,117 @@ Health history starts collecting at first deployment in `/data/status-history.js
 npm run check
 npm test
 npm run test:browser:offline
-npm run test:browser
 ```
 
-An administrator policy in some Chromium installations blocks local HTTP addresses, preventing the *real-server* browser test locally. The GitHub Actions workflow runs this test in a clean Ubuntu runner before it publishes images.
+---
 
-## Test bookmark drag-and-drop before deploying
+## 4.2.5 — Safe optional website favicons (2026-11-29)
 
-1. Build a local image from the extracted project: `docker build -t dsdashboard:v4.1-test .`
-2. Deploy to a **separate** test stack / port with separate `/site` and `/data` volumes. When using Dockhand, select the Docker environment where you built the image and set `pull_policy: never`.
-3. Sign into **Edit Mode**, then drag one browser bookmark into a section's dashed drop area.
-4. Verify name/URL/section, press **Add Bookmark**, and refresh the browser to confirm it persists.
-5. Try dropping the same URL again: the duplicate warning should require confirmation.
-6. Verify internal host and section reordering still works.
+- Builds strictly on the verified V4.2.4 baseline; no changes to section sizing, card layout, status or bookmark data model.
+- New server-side favicon discovery and local content-addressed cache (`/data/favicon-cache`); only PNG, ICO and WebP are accepted.
+- Automatic favicon suggestion for browser bookmark drops and manual Add Host URL changes; a **Fetch site favicon** action is available on host forms, and manual selections are respected.
+- Fetch endpoint is administrator-only, CSRF protected, rate limited and **off by default**. The V4.2.5 Dockhand test Compose opts in explicitly.
+- Public-DNS-only outbound fetches with DNS pinning, per-hop redirect revalidation, HTTPS certificate verification and strict time/size/concurrency limits. Private, local and reserved addresses, custom ports, credentials and SVG are refused.
+- New security, caching and UI regression tests; no new Docker privileges or volumes.
 
-The feature uses the existing `/api/save-config` endpoint and does not add new persistent fields. The browser's format for dragged bookmarks varies; dragging a single ordinary web link should work in browsers supporting HTML drag-and-drop.
+## 4.2.4 — Fluid service-card widths restored (2026-11-29)
 
-## New in 4.2 — live section resizing
+- Fix regression introduced in 4.2.3: empty CSS grid columns no longer reserve space next to a few service cards in a wide section.
+- Use CSS Grid `auto-fit` for Normal, Compact and Large layouts so one card fills its section, two cards share the full available width, and larger groups distribute across responsive columns.
+- Keep 4.2.3 shared card-row heights and section/border alignment with 6 versus 7 cards on the same dashboard row, without stretching card heights to fill empty vertical section space.
+- Allow narrow user-resized sections in Large/Compact layout without a fixed minimum grid column causing horizontal overflow.
+- Add Chromium pixel-layout regressions for sparse vs filled grids, full-width cards, 6/7 cards, and all layout modes.
+- Preserve all existing config fields, volume mounts, Docker healthchecks and backend APIs.
 
-This release builds on 4.1 (including browser bookmark drag-and-drop). No change is required to existing `/site` or `/data` volumes.
+## 4.2.3 — Aligned service-card rows across sections (2026-11-29)
 
-1. Build `dsdashboard:v4.2-test` from this source directory.
-2. Update your Dockhand test stack image reference from `dsdashboard:v4.1-test` to `dsdashboard:v4.2-test`, keeping the existing test mounts and port 8081.
-3. Enter Edit Mode. Drag the blue-bordered `↔` handle on a section's right edge. Release to save. Existing sections default to 100% width.
-4. Resize other sections until they fit side by side, or use Edit Section to set precise percentages. The `100%` button resets a resized section.
-5. Exit Edit Mode and reload the page to verify the layout persists. Below 760px screen width, sections intentionally stack as full width.
+- Align **all service card heights** across sections sharing the same visual row, even when one section has six cards and another has seven. Both the icons and footers keep matching horizontal baselines in Normal, Compact and Large modes.
+- Recalculate shared row heights from each card's natural content after resizing, filtering, status updates or entering/leaving Edit Mode. Long descriptions or wrapped metrics determine a safe shared height without clipping content.
+- Retain empty space at the bottom of a section with fewer cards, rather than stretching its final cards to occupy every available row.
+- Replace `auto-fit` with `auto-fill` in service grids to avoid widening the last few cards when the section has more available columns than services. Card widths remain responsive to the width the user chooses for each section.
+- Preserve section width percentages, row-aligned section borders and headers, centered editor popup, bookmark import, backups and existing volumes/config.
+- Add offline Chromium regressions for 6-vs-7 cards in Edit Mode (Normal / Compact / Large), actual view-mode card wrappers, and stable card width with different item counts.
 
-This changes the section config schema by adding `widthPercent`. Save a V4.1 backup before upgrading; V4.1 cannot preserve custom widths if you later downgrade and edit/save there.
+## 4.2.2 — Centered editor & consistent section rows (2026-11-29)
+
+- Replace the edge-docked editing drawer with a centered, scrollable editor dialog. Add Host, Edit Section and Add Section are accessible as tabs; the dashboard keeps the same full width while editing.
+- Keep the popup hidden when entering Edit Mode to simplify section resizing. Open it via Editor tools or the section's + Add Host button; close via Close, Escape or the backdrop.
+- Stretch sections in each flex row to a shared bottom edge, even when different sections have different service counts.
+- Synchronize section header heights inside a visual row, keeping service-card start positions aligned when one heading wraps. Recompute on resize, width changes and dashboard rerender.
+- Normalize emoji and Dashboard Icons display slots to 42px in Normal, 28px in Compact, 48px in Large layout, independent of section width.
+- Keep bookmark drop zones aligned at the section bottom; preserve internal section reordering, bookmark imports, status checking and existing config/volume compatibility.
+- Extend Chromium offline visual tests to assert centered popup, tab switching, header and bottom alignment, card icon dimensions, width preservation and mobile responsiveness.
+
+## 4.2.1 — Edit Mode layout stability (2026-11-29)
+
+- Fix a 380px Edit Mode sidebar column that reduced the dashboard width and changed section wrapping on exit.
+- Keep the dashboard at identical width in viewing and editing modes; editor panels float in an independent, scrollable overlay.
+- Add a Hide button and a persistent Editor tools launcher so the overlay can be moved out of the way without losing unsaved form input.
+- Clicking the dashboard automatically hides the tools; a section's + Add Host opens them and chooses the opposite screen edge.
+- Adapt the overlay into a bottom sheet on narrow screens, without affecting saved section percentages or existing Docker/config volumes.
+- Expand Chromium regression tests to verify precise section width and row-layout parity when entering/exiting Edit Mode.
+
+## 4.2.0 — Resizable side-by-side dashboard sections (2026-11-29)
+
+- Continuously resize each section horizontally using a pointer handle on its right edge, active only after authenticated Edit Mode login.
+- Store per-section `widthPercent` as a finite decimal percentage (5–100%; two decimal places). Older V4/V4.1 configs default to 100% and remain usable without migration.
+- Wrap fractional-width sections into rows with exact flex-gap compensation, preserving natural section heights and preventing horizontal overflow. Small viewports automatically use full-width sections.
+- Add an exact numeric width field in Edit Section, a one-click 100% reset and keyboard resize support.
+- Save when dragging ends through the existing CSRF-protected config API and automatic backup flow; the width is present in exports and restores.
+- Preserve bookmark imports and internal host/section drag-and-drop. Validate widths server-side and add API plus live Chromium pointer/layout regression tests.
+
+## 4.1.0 — Browser bookmark drag-and-drop (2026-11-28)
+
+- Add one external bookmark, address-bar URL or webpage hyperlink by dropping it into an existing section in authenticated Edit Mode.
+- Supports common Chrome/Edge `text/uri-list` + `text/html` and Firefox `text/x-moz-url` drag data, plus plain-text HTTP(S) links.
+- Show a review modal with editable name, URL, icon and section, plus advanced ID/health options; do not auto-save on drop.
+- Flag URL duplicates and require explicit permission to save them anyway.
+- Validate HTTP(S) URLs, reject embedded credentials, and preserve server-side input validation and CSRF protections.
+- Keep internal host/section reorder behavior and existing config schema unchanged.
+- Extend offline Chromium regression tests to cover link formats, duplicate confirmation, invalid links, specific sections, and internal drag-and-drop.
+
+## 4.0.0 — Integrated 3.1 + 3.2 + 3.3
+
+- Local service search (`Ctrl+K`), favorites, status filters, compact/large layouts and optional hidden status labels.
+- Online/Warning/Offline/Unknown/Maintenance states and freshness indicators.
+- HTTP expected-status and health-path checks, TCP/ICMP probes, slow response warnings and HTTPS certificate expiry warnings.
+- Persistent, bounded hourly health history with 24h/7d/30d uptime and response-time summaries.
+- Optional password-protected dashboard viewing (`privateView`), while keeping the edit password/session flow.
+- Icon index and on-demand image caching under `/data/icon-cache`; support for longer `di:` icon slugs.
+- Config backup preview, auto-retention and pre-restore backup.
+- Node.js backend tests, offline Chromium UI tests and real-server Chromium smoke gate before Docker publication.
+- Docker healthcheck moved to public `/api/health` so private viewing does not mark the container unhealthy.
+- Backward-compatible with existing sections, services, emoji and Dashboard Icons config values.
+
+## Dashboard Icons catalog update (2026-11-26)
+
+- Icon search loads the complete native Dashboard Icons file index instead of only a small hard-coded list.
+- Supports SVG and PNG-only icons, keeps the curated fallback, and limits displayed matches for performance.
+- Allows jsDelivr catalog requests in Content Security Policy.
+
+## Dashboard Icons integration (2026-11-26)
+
+- Added searchable emoji and Dashboard Icons pickers for hosts and sections.
+- Added `di:<slug>` image rendering in service cards, section headers, live preview, and mobile preview.
+- Kept existing emoji configuration fully compatible.
+- Icons are loaded from jsDelivr and need network access; broken assets fall back to an emoji.
+
+# DSDashboard – update bundle changelog
+
+## 2026-11-22 – Frontend startup fix
+- Removed `app.js` event bindings for toolbar controls that are not present in `index.html`.
+- Restored missing `restoreFileInput` required by backup restore from file.
+- Reused the host emoji library for section icons, without duplicate `ICONS` declarations.
+- Added `scripts/check-frontend.js` and `npm run check` to the image publication workflow to catch missing static DOM IDs.
+- Disabled HTML, JavaScript and CSS caching to avoid mixed versions after deployments.
+- Added an embedded favicon to avoid a favicon 404 in the browser.
+- Corrected the README and update instructions: bundled UI lives at `/app/public`, while `/site` holds runtime configuration/status.
+
+## 2026-10-27
+- Added Sunday 03:00 UTC weekly clean multi-platform rebuild, preserving normal build caching.
+- Added optional manual full rebuild through GitHub workflow dispatch.
+- Pinned Node major to Node.js 24 LTS instead of floating `node:lts-alpine`.
+- Retained Docker Hub + GHCR tags, README synchronization and existing repository variable/secret names.
+- Added controlled Docker Hub deployment update helper with backup and health check.
+- Added README updates and an operations guide.
+- No changes to application JavaScript or runtime configuration schema.
