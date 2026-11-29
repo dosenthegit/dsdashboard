@@ -341,8 +341,29 @@ body.edit-mode .app-layout {
     grid-template-columns: minmax(0, 1fr) 380px;
 }
 
+/* Fractional-width flex rows: two 50% or three 33.33% sections share a row.
+   The flex-gap correction is applied by setSectionElementWidth in app.js. */
+#dashboard.dashboard {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    align-content: flex-start;
+    align-items: flex-start;
+    min-width: 0;
+}
+#dashboard > .empty-state,
+#dashboard > .add-section-button {
+    flex: 0 0 100%;
+}
+
 .dashboard-section {
-    margin-bottom: 18px;
+    position: relative;
+    min-width: min(100%, 280px);
+    max-width: 100%;
+    flex: 0 0 100%;
+    min-inline-size: min(100%, 280px);
+    container-type: inline-size;
+    margin-bottom: 0;
     padding: 16px;
     border-radius: var(--radius-xl);
     border: 1px solid var(--border);
@@ -409,7 +430,7 @@ body.edit-mode .app-layout {
 
 .services-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
     gap: 14px;
 }
 
@@ -1248,4 +1269,68 @@ body.layout-large .card-icon { font-size: 48px; }
 .bookmark-import-modal [hidden] { display: none !important; }
 @media (max-width: 760px) {
     .bookmark-drop-zone { font-size: 12px; padding: 9px; }
+}
+
+/* Resizing is available only in authenticated Edit Mode (handle created by JS).
+   Pointer motion is continuous; there are no predefined column widths. */
+.section-resize-handle {
+    position: absolute;
+    inset-inline-end: -11px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 5;
+    width: 26px;
+    height: 62px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--blue);
+    border-radius: 11px;
+    background: var(--bg-soft);
+    color: var(--text);
+    font-size: 16px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+    cursor: ew-resize;
+    touch-action: none;
+    user-select: none;
+}
+.section-resize-handle:hover,
+.section-resize-handle:focus-visible,
+.dashboard-section.section-resizing .section-resize-handle {
+    background: var(--blue);
+    color: #050816;
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+}
+.section-resize-value {
+    position: absolute;
+    inset-inline-end: 31px;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 5px 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    white-space: nowrap;
+    background: var(--bg-soft);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 700;
+    opacity: 0;
+    pointer-events: none;
+}
+.section-resize-handle:hover .section-resize-value,
+.section-resize-handle:focus-visible .section-resize-value,
+.dashboard-section.section-resizing .section-resize-value { opacity: 1; }
+.section-reset-width { min-width: 51px; }
+.section-title { overflow-wrap: anywhere; }
+.services-grid { min-width: 0; }
+.service-card { min-width: 0; }
+@container (max-width: 565px) {
+    .section-header { align-items: flex-start; flex-wrap: wrap; }
+    .section-actions { width: 100%; justify-content: flex-start; }
+    .section-actions .button { flex: 1 1 auto; font-size: 12px; padding: 8px 10px; }
+}
+@media (max-width: 760px) {
+    #dashboard > .dashboard-section { flex-basis: 100% !important; }
+    .section-resize-handle { display: none; }
 }

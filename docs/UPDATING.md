@@ -29,3 +29,12 @@ Note: in 4.0.0 HTTP 4xx/5xx now report Offline by default. For health endpoints 
 - In **Edit Mode**, drag a bookmark or HTTP(S) link from the browser into a service section to open **Add Bookmark**. Saving is manual and uses existing CSRF-protected config persistence.
 - No environment variables, extra packages or migrations are required. Existing internal drag-and-drop to reorder cards and sections is unchanged.
 - Back up `/site` and `/data` before upgrading and test the new image in a separate stack first.
+
+## Upgrading from 4.1.0 to 4.2.0
+
+- Back up your current `/site` and `/data` directories before updating. No database changes or new Docker volumes/environment variables are required.
+- Build the V4.2 source and recreate the container; keep the same persistent volumes, admin password and security settings.
+- Existing V4/V4.1 sections display at their original full width until explicitly resized. Your `config.json` gains a `widthPercent` number when saved by V4.2.
+- In **Edit Mode**, drag the **↔ handle** at the right edge of a section, or enter an exact decimal width in **Edit Section**. The existing **⋮⋮** handle still reorders sections.
+- For a two-column row, set widths totaling approximately 100%; multiple sections can share a row when viewport and minimum readable widths permit. At viewport widths below 760px, sections are stacked full-width while saved width preferences remain intact.
+- Widths are included in normal config backups and imports. If you later downgrade to a pre-4.2 image and save configuration there, your section-width values may be lost; restore the V4.2 backup if needed.

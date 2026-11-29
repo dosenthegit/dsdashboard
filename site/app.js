@@ -2,6 +2,15 @@
     "use strict";
 
     const REFRESH_INTERVAL_MS = 30000;
+    const SECTION_GAP_PX = 18;
+    const SECTION_MIN_WIDTH_PX = 280;
+    const SECTION_MIN_PERCENT = 5;
+
+    function normalizeSectionWidth(value) {
+        const width = Number(value);
+        return value !== undefined && value !== null && value !== "" && Number.isFinite(width)
+            && width >= SECTION_MIN_PERCENT && width <= 100 ? Math.round(width * 100) / 100 : 100;
+    }
 
     const ICONS = [
   "🖥️", "💻", "🖨️", "🖱️", "⌨️", "💾", "💿", "📀", "🧮", "🔌",
@@ -264,6 +273,7 @@
         backups: [],
         notifications: [],
         drag: null,
+        resizing: false,
         selectedSectionIndex: 0,
         theme: localStorage.getItem("dashboard-theme") || "dark",
         collapsedSections: new Set(readStoredArray("dashboard-collapsed-sections"))
@@ -506,6 +516,7 @@
             section.title = section.title || "Untitled Section";
             section.icon = section.icon || "▦";
             section.color = SECTION_COLORS.includes(section.color) ? section.color : "blue";
+            section.widthPercent = normalizeSectionWidth(section.widthPercent);
             section.items = Array.isArray(section.items) ? section.items : [];
             section.items.forEach((item) => {
                 item.id = item.id || generateUniqueHostId(item.name || "host");
@@ -575,7 +586,7 @@
 
     function renderDashboardOnly() {
         renderStats();
-        renderDashboard();
+        if (!state.resizing) renderDashboard();
         renderFooter();
         // Do not rebuild edit panels every 30 seconds: this would discard unsaved form input.
     }
@@ -698,6 +709,7 @@
             sectionElement.className = "dashboard-section";
             sectionElement.dataset.sectionIndex = String(sectionIndex);
             sectionElement.style.borderColor = withAlpha(COLOR_VALUES[section.color] || COLOR_VALUES.blue, 0.22);
+            setSectionElementWidth(sectionElement, section.widthPercent);
 
             if (state.editMode) {
                 sectionElement.addEventListener("dragover", handleSectionDragOver);
@@ -733,6 +745,8 @@
                 dropZone.setAttribute("aria-hidden", "true");
                 dropZone.textContent = "↘ Drop a browser bookmark or web link here";
                 sectionElement.appendChild(dropZone);
+                sectionElement.appendChild(createSectionResizeHandle(section, sectionElement));
+                setSectionElementWidth(sectionElement, section.widthPercent);
             }
             elements.dashboard.appendChild(sectionElement);
         });
@@ -792,10 +806,146 @@
             const collapseButton = createButton(isSectionCollapsed(section) ? "⌄" : "⌃", "button button-secondary", () => toggleSectionCollapse(sectionIndex));
 
             actions.append(editButton, addButton, deleteButton, collapseButton);
+            if (section.widthPercent < 100) {
+                const resetButton = createButton("100%", "button button-secondary section-reset-width", () => {
+                    mutateAndSave(() => { state.config.sections[sectionIndex].widthPercent = 100; }, "Section restored to full width");
+                });
+                resetButton.title = `Reset ${section.title} to full width`;
+                resetButton.setAttribute("aria-label", `Reset ${section.title} to full width`);
+                actions.append(resetButton);
+            }
         }
 
         header.appendChild(actions);
         return header;
+    }
+
+    // A section's saved width is a percentage of the dashboard, not a fixed grid span.
+    // Correct for flex gaps so 50% + 50% or four 25% sections fit on one row.
+    function sectionGap() {
+        const value = parseFloat(getComputedStyle(elements.dashboard).columnGap);
+        return Number.isFinite(value) ? value : SECTION_GAP_PX;
+    }
+
+    function setSectionElementWidth(element, value) {
+        const width = normalizeSectionWidth(value);
+        const gapCorrection = (sectionGap() * (1 - width / 100)).toFixed(4);
+        element.style.flexBasis = `calc(${width}% - ${gapCorrection}px)`;
+        const handle = element.querySelector(".section-resize-handle");
+        if (handle) {
+            handle.setAttribute("aria-valuenow", String(width));
+            handle.setAttribute("aria-valuetext", `${width}% of dashboard width`);
+            handle.querySelector(".section-resize-value").textContent = `${width}%`;
+        }
+    }
+
+    function createSectionResizeHandle(section, sectionElement) {
+        const handle = document.createElement("button");
+        handle.type = "button";
+        handle.className = "section-resize-handle";
+        handle.setAttribute("role", "slider");
+        handle.setAttribute("aria-orientation", "horizontal");
+        handle.setAttribute("aria-label", `Width of ${section.title}`);
+        handle.setAttribute("aria-valuemin", String(SECTION_MIN_PERCENT));
+        handle.setAttribute("aria-valuemax", "100");
+        handle.title = "Drag left/right to resize freely · Arrow keys: 1% · Shift: 5% · Double-click: full width";
+        handle.innerHTML = '<span aria-hidden="true" class="section-resize-arrows">↔</span><span aria-hidden="true" class="section-resize-value"></span>';
+        handle.draggable = false;
+        let preview = section.widthPercent;
+        let activePointer = null;
+        let startX = 0;
+        let startWidthPx = 0;
+        let dashboardWidth = 0;
+        let gap = 0;
+        let keyboardTimer = null;
+
+        const previewWidth = width => {
+            preview = normalizeSectionWidth(width);
+            setSectionElementWidth(sectionElement, preview);
+        };
+        const saveWidth = async () => {
+            window.clearTimeout(keyboardTimer);
+            keyboardTimer = null;
+            if (!state.editMode || !state.authenticated) return;
+            const latest = state.config.sections.find(entry => entry.id === section.id);
+            if (!latest || Math.abs(latest.widthPercent - preview) < 0.005) return;
+            const width = preview;
+            await mutateAndSave(() => {
+                const target = state.config.sections.find(entry => entry.id === section.id);
+                if (target) target.widthPercent = width;
+            }, `Section width saved (${width}%)`);
+        };
+        const finishPointer = (event, cancelled = false) => {
+            if (event.pointerId !== activePointer) return;
+            event.preventDefault();
+            event.stopPropagation();
+            activePointer = null;
+            state.resizing = false;
+            sectionElement.classList.remove("section-resizing");
+            if (handle.hasPointerCapture?.(event.pointerId)) handle.releasePointerCapture(event.pointerId);
+            if (cancelled) previewWidth(section.widthPercent);
+            else void saveWidth();
+        };
+        handle.addEventListener("pointerdown", event => {
+            if (event.button !== 0 || !state.editMode || !state.authenticated || state.resizing || state.drag) return;
+            const rect = elements.dashboard.getBoundingClientRect();
+            if (rect.width <= 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            window.clearTimeout(keyboardTimer);
+            activePointer = event.pointerId;
+            startX = event.clientX;
+            startWidthPx = sectionElement.getBoundingClientRect().width;
+            dashboardWidth = rect.width;
+            gap = sectionGap();
+            state.resizing = true;
+            sectionElement.classList.add("section-resizing");
+            handle.setPointerCapture(event.pointerId);
+        });
+        handle.addEventListener("pointermove", event => {
+            if (event.pointerId !== activePointer) return;
+            const minWidth = Math.min(SECTION_MIN_WIDTH_PX, dashboardWidth);
+            const pixels = Math.max(minWidth, Math.min(dashboardWidth, startWidthPx + event.clientX - startX));
+            const width = Math.max(SECTION_MIN_PERCENT, Math.min(100, (pixels + gap) / (dashboardWidth + gap) * 100));
+            previewWidth(width);
+        });
+        handle.addEventListener("pointerup", event => finishPointer(event));
+        handle.addEventListener("pointercancel", event => finishPointer(event, true));
+        handle.addEventListener("keydown", event => {
+            if (!state.editMode || !state.authenticated) return;
+            const key = event.key;
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const rect = elements.dashboard.getBoundingClientRect();
+            const currentGap = sectionGap();
+            const min = rect.width > 0
+                ? Math.max(SECTION_MIN_PERCENT, (Math.min(SECTION_MIN_WIDTH_PX, rect.width) + currentGap) / (rect.width + currentGap) * 100)
+                : SECTION_MIN_PERCENT;
+            const step = event.shiftKey ? 5 : 1;
+            const width = key === "Home" ? min : key === "End" ? 100
+                : Math.max(min, Math.min(100, preview + (key === "ArrowRight" ? step : -step)));
+            previewWidth(width);
+            window.clearTimeout(keyboardTimer);
+            keyboardTimer = window.setTimeout(saveWidth, 650);
+        });
+        handle.addEventListener("keyup", event => {
+            if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+                event.preventDefault();
+                void saveWidth();
+            }
+        });
+        handle.addEventListener("blur", () => {
+            if (activePointer === null && keyboardTimer !== null) void saveWidth();
+        });
+        handle.addEventListener("dblclick", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            previewWidth(100);
+            void saveWidth();
+        });
+        setSectionElementWidth(sectionElement, preview);
+        return handle;
     }
 
     function createServiceCard(item, sectionIndex, itemIndex) {
@@ -1575,7 +1725,7 @@
 
     function openSectionModal(sectionIndex) {
         const isNew = sectionIndex === null || sectionIndex === undefined;
-        const section = isNew ? { title: "", icon: "▦", color: "purple" } : state.config.sections[sectionIndex];
+        const section = isNew ? { title: "", icon: "▦", color: "purple", widthPercent: 100 } : state.config.sections[sectionIndex];
         const content = document.createElement("div");
         content.innerHTML = `
             <div class="modal-header">
@@ -1598,6 +1748,11 @@
                 </div>
                 <div id="sectionIconPickerMount"></div>
                 <div id="sectionColorMount"></div>
+                <div class="form-field">
+                    <label for="sectionWidthPercent">Section width (%)</label>
+                    <input class="form-control" id="sectionWidthPercent" type="number" min="5" max="100" step="any" value="${section.widthPercent ?? 100}" required>
+                    <small class="form-hint">You can also drag the ↔ handle on the right edge in Edit Mode. 100% fills a row.</small>
+                </div>
                 <div class="form-actions">
                     <button class="button button-secondary" type="button" data-close>Cancel</button>
                     <button class="button ${isNew ? "button-primary" : "button-success"}" type="submit">${isNew ? "Create Section" : "Save Changes"}</button>
@@ -1613,10 +1768,15 @@
             event.preventDefault();
             const title = content.querySelector("#sectionTitle").value.trim();
             if (!title) return notify("warning", "Missing title", "Section title is required.");
+            const width = Number(content.querySelector("#sectionWidthPercent").value);
+            if (!Number.isFinite(width) || width < SECTION_MIN_PERCENT || width > 100) {
+                return notify("warning", "Invalid section width", "Enter a width between 5% and 100%.");
+            }
             const payload = {
                 title,
                 icon: content.querySelector("#sectionIcon").value,
-                color: content.querySelector("input[name='modalSectionColor']:checked")?.value || "blue"
+                color: content.querySelector("input[name='modalSectionColor']:checked")?.value || "blue",
+                widthPercent: Math.round(width * 100) / 100
             };
             if (isNew) {
                 await createSection(payload);
@@ -1781,6 +1941,7 @@
                 title: payload.title,
                 icon: payload.icon || "▦",
                 color: payload.color || "blue",
+                widthPercent: normalizeSectionWidth(payload.widthPercent),
                 items: []
             });
             state.selectedSectionIndex = state.config.sections.length - 1;

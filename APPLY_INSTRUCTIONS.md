@@ -51,3 +51,15 @@ An administrator policy in some Chromium installations blocks local HTTP address
 6. Verify internal host and section reordering still works.
 
 The feature uses the existing `/api/save-config` endpoint and does not add new persistent fields. The browser's format for dragged bookmarks varies; dragging a single ordinary web link should work in browsers supporting HTML drag-and-drop.
+
+## New in 4.2 — live section resizing
+
+This release builds on 4.1 (including browser bookmark drag-and-drop). No change is required to existing `/site` or `/data` volumes.
+
+1. Build `dsdashboard:v4.2-test` from this source directory.
+2. Update your Dockhand test stack image reference from `dsdashboard:v4.1-test` to `dsdashboard:v4.2-test`, keeping the existing test mounts and port 8081.
+3. Enter Edit Mode. Drag the blue-bordered `↔` handle on a section's right edge. Release to save. Existing sections default to 100% width.
+4. Resize other sections until they fit side by side, or use Edit Section to set precise percentages. The `100%` button resets a resized section.
+5. Exit Edit Mode and reload the page to verify the layout persists. Below 760px screen width, sections intentionally stack as full width.
+
+This changes the section config schema by adding `widthPercent`. Save a V4.1 backup before upgrading; V4.1 cannot preserve custom widths if you later downgrade and edit/save there.

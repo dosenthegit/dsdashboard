@@ -58,6 +58,19 @@ test("HTTP API: read-only public, opt-in private, secure saves, backups and prev
         assert.equal(update.status, 200, JSON.stringify(update.body));
         assert.equal(update.body.config.sections[0].items[0].checkPort, 443);
         assert.equal(update.body.config.sections[0].items[0].icon, "di:proxmox-backup-server");
+        assert.equal(update.body.config.sections[0].widthPercent, 100, "old V4.1 sections default to 100%");
+        saved.sections[0].widthPercent = 37.25;
+        const resized = await request("/api/save-config", "POST", saved, auth);
+        assert.equal(resized.status, 200);
+        assert.equal(resized.body.config.sections[0].widthPercent, 37.25, "fractional section width survives server sanitization");
+        assert.equal((await request("/api/config")).body.config.sections[0].widthPercent, 37.25, "section width is persisted");
+        assert.equal(JSON.parse(fs.readFileSync(path.join(site, "config.json"))).sections[0].widthPercent, 37.25);
+        for (const badWidth of [-1, 0, 101, "33%", "calc(100%)", {}, []]) {
+            saved.sections[0].widthPercent = badWidth;
+            const rejected = await request("/api/save-config", "POST", saved, auth);
+            assert.equal(rejected.status, 400, `Invalid width ${JSON.stringify(badWidth)} must be rejected`);
+        }
+        saved.sections[0].widthPercent = 37.25;
         const invalid = await request("/api/save-config", "POST", { sections: [{ id: "invalid", title: "Bad", items: [{ id: "x", name: "X", url: "http://localhost", checkPort: 65536 }] }] }, auth);
         assert.equal(invalid.status, 400);
         const backup = await request("/api/backup", "POST", {}, auth);

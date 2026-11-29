@@ -27,6 +27,10 @@ async function main() {
         let html = fs.readFileSync(path.join(root, "site/index.html"), "utf8");
         html = html.replace('<link rel="stylesheet" href="style.css">', "").replace('<script src="app.js"></script>', "");
         await cdp.call("Page.setDocumentContent", { frameId: frame, html });
+        // Include the real stylesheet so flex wrapping and pixel-accurate resizing are tested.
+        await cdp.call("Emulation.setDeviceMetricsOverride", { width: 1520, height: 1100, deviceScaleFactor: 1, mobile: false });
+        const styleText = fs.readFileSync(path.join(root, "site/style.css"), "utf8");
+        await cdp.eval(`(() => { const style = document.createElement('style'); style.textContent = ${JSON.stringify(styleText)}; document.head.appendChild(style); })()`);
         const mock = String.raw`(() => {
             const data = new Map();
             Object.defineProperty(window, 'localStorage', { configurable: true, value: {
@@ -177,8 +181,97 @@ async function main() {
         await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[0].title === 'Network'`), "internal section reorder");
         assert.equal(await cdp.eval(`document.querySelector('#bookmarkHostForm') === null`), true);
 
+        // Resize regression: old configs start at 100% and handles exist only in Edit Mode.
+        assert.equal(await cdp.eval(`getComputedStyle(document.querySelector('#dashboard')).display`), 'flex');
+        assert.equal(await cdp.eval(`document.querySelectorAll('.section-resize-handle').length`), 2);
+        assert.deepEqual(await cdp.eval(`Array.from(document.querySelectorAll('.dashboard-section')).map(section => Number(section.querySelector('.section-resize-handle').getAttribute('aria-valuenow')))`), [100,100]);
+
+        // Precise custom widths in section editor must share a row without preset grid steps.
+        await cdp.eval(`document.querySelector('.dashboard-section .section-actions button').click()`);
+        assert.equal(await cdp.eval(`document.querySelector('#sectionWidthPercent')?.value`), '100');
+        await cdp.eval(`document.querySelector('#sectionWidthPercent').value='49.37'; document.querySelector('#sectionForm').requestSubmit()`);
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[0].widthPercent === 49.37`), 'fractional width of first section saved');
+        await cdp.eval(`document.querySelectorAll('.dashboard-section')[1].querySelector('.section-actions button').click()`);
+        await cdp.eval(`document.querySelector('#sectionWidthPercent').value='50.63'; document.querySelector('#sectionForm').requestSubmit()`);
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[1].widthPercent === 50.63`), 'fractional width of second section saved');
+        const twoColumnLayout = await cdp.eval(`(() => { const [a,b] = [...document.querySelectorAll('.dashboard-section')].map(s=>s.getBoundingClientRect()); return {sameRow: Math.abs(a.top-b.top) < 2, aWidth:a.width, bWidth:b.width, gap:b.left-a.right, dashboardWidth:document.querySelector('#dashboard').getBoundingClientRect().width};})()`);
+        assert.equal(twoColumnLayout.sameRow, true, JSON.stringify(twoColumnLayout));
+        assert.ok(Math.abs(twoColumnLayout.aWidth + twoColumnLayout.bWidth + twoColumnLayout.gap - twoColumnLayout.dashboardWidth) < 2, JSON.stringify(twoColumnLayout));
+
+        // A real pointer drag resizes live, without saving until mouse release.
+        const grip = await cdp.eval(`(() => { const r=document.querySelector('.section-resize-handle').getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+        await cdp.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:grip.x,y:grip.y});
+        await cdp.call('Input.dispatchMouseEvent',{type:'mousePressed',x:grip.x,y:grip.y,button:'left',clickCount:1});
+        await cdp.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:grip.x+73.25,y:grip.y,button:'left',buttons:1});
+        const liveWidth = await cdp.eval(`Number(document.querySelector('.section-resize-handle').getAttribute('aria-valuenow'))`);
+        assert.ok(liveWidth > 49.37, `Width should update during drag, got ${liveWidth}`);
+        assert.equal(await cdp.eval(`window.__mockApi.config.sections[0].widthPercent`),49.37,'no save until pointer up');
+        await cdp.call('Input.dispatchMouseEvent',{type:'mouseReleased',x:grip.x+73.25,y:grip.y,button:'left',clickCount:1});
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[0].widthPercent > 49.37`), 'pointer-resized section width persisted');
+        assert.equal(await cdp.eval(`document.querySelector('#bookmarkHostForm') === null`),true);
+
+        // Three non-standard widths also fit on the same row (no 25/50/75% presets).
+        await cdp.eval(`(() => { const field=document.querySelector('#sideNewSectionTitle'); field.value='Storage'; field.closest('form').requestSubmit(); })()`);
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections.length === 3 && document.querySelectorAll('.dashboard-section').length === 3`), 'third section created');
+        for (const [index, width] of [[0,31.67],[1,32.13],[2,36.20]]) {
+            await cdp.eval(`document.querySelectorAll('.dashboard-section')[${index}].querySelector('.section-actions button').click()`);
+            await cdp.eval(`document.querySelector('#sectionWidthPercent').value=${JSON.stringify(String(width))}; document.querySelector('#sectionForm').requestSubmit()`);
+            await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[${index}].widthPercent === ${width} && document.querySelectorAll('.dashboard-section').length === 3`), 'three-column width saved');
+        }
+        const threeColumnLayout = await cdp.eval(`(() => { const r=[...document.querySelectorAll('.dashboard-section')].map(s=>s.getBoundingClientRect()); return {tops:r.map(x=>x.top),widths:r.map(x=>x.width),sum:r.reduce((sum,x)=>sum+x.width,0),dashboardWidth:document.querySelector('#dashboard').getBoundingClientRect().width};})()`);
+        assert.ok(threeColumnLayout.tops.every(y=>Math.abs(y-threeColumnLayout.tops[0])<2),JSON.stringify(threeColumnLayout));
+        assert.ok(Math.abs(threeColumnLayout.sum+2*18-threeColumnLayout.dashboardWidth)<2,JSON.stringify(threeColumnLayout));
+        if (process.env.DASHBOARD_SCREENSHOT) {
+            const shot=await cdp.call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});
+            fs.writeFileSync(process.env.DASHBOARD_SCREENSHOT,Buffer.from(shot.data,'base64'));
+        }
+
+        // Internal section reorder still works when sections share a row, with widths tied to section IDs.
+        const originalOrder = await cdp.eval(`window.__mockApi.config.sections.map(s=>({id:s.id,width:s.widthPercent}))`);
+        await cdp.eval(String.raw`(() => {
+            const transfer = new DataTransfer();
+            const sections = document.querySelectorAll('.dashboard-section');
+            const drag = sections[0].querySelector('.section-heading .drag-handle');
+            drag.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+            sections[2].dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+            drag.dispatchEvent(new DragEvent('dragend',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+        })()`);
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[0].id === ${JSON.stringify('servers')}`), 'narrow section reorder');
+        assert.deepEqual(await cdp.eval(`window.__mockApi.config.sections.map(s=>({id:s.id,width:s.widthPercent}))`),[originalOrder[1],originalOrder[0],originalOrder[2]]);
+        await cdp.eval(String.raw`(() => {
+            const transfer = new DataTransfer();
+            const sections = document.querySelectorAll('.dashboard-section');
+            const drag = sections[1].querySelector('.section-heading .drag-handle');
+            drag.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+            sections[0].dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+            drag.dispatchEvent(new DragEvent('dragend',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+        })()`);
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[0].id === ${JSON.stringify('network')}`), 'restore section order');
+
+        // Accessible keyboard control adjusts percentage without needing the mouse.
+        await cdp.eval(`(() => {
+            const handle = document.querySelectorAll('.section-resize-handle')[2];
+            handle.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
+            handle.dispatchEvent(new KeyboardEvent('keyup',{key:'ArrowLeft',bubbles:true,cancelable:true}));
+        })()`);
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[2].widthPercent === 35.2`), 'keyboard section width saved');
+
+        // Reset to full width and keep saved dimensions when leaving Edit Mode.
+        await cdp.eval(`document.querySelector('.dashboard-section .section-reset-width').click()`);
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[0].widthPercent === 100`), 'reset to full width');
+        await cdp.eval(`document.querySelector('#toolbarExitButton').click()`);
+        assert.equal(await cdp.eval(`document.querySelector('.section-resize-handle') === null`),true);
+        assert.equal(await cdp.eval(`document.querySelectorAll('.dashboard-section').length`),3);
+        assert.equal(await cdp.eval(`document.querySelectorAll('.dashboard-section')[1].style.flexBasis.includes('32.13%')`),true);
+
+        // On narrow screens, saved widths are ignored visually (but not discarded).
+        await cdp.call('Emulation.setDeviceMetricsOverride',{width:600,height:960,deviceScaleFactor:1,mobile:false});
+        const mobileWidths = await cdp.eval(`(() => { const main=document.querySelector('#dashboard').getBoundingClientRect(); return Array.from(document.querySelectorAll('.dashboard-section'),s=>({width:s.getBoundingClientRect().width,main:main.width}));})()`);
+        assert.ok(mobileWidths.every(s=>Math.abs(s.width-s.main)<2),JSON.stringify(mobileWidths));
+        assert.equal(await cdp.eval(`window.__mockApi.config.sections[1].widthPercent`),32.13);
+
         assert.deepEqual(cdp.exceptions, []);
-        console.log("Offline Chromium UI test passed: initial UI, edit mode, bookmark imports, duplicates, unsafe URL rejection and existing host/section drag/drop.");
+        console.log("Offline Chromium UI test passed: bookmarks, internal reorder, live pointer section resize, fractional widths, persistence, reset, and mobile wrap.");
     } finally {
         if (cdp) cdp.close();
         browser.kill('SIGTERM');

@@ -418,6 +418,7 @@ function sanitizeConfig(config) {
 
         const icon = cleanIcon(section.icon, "▦");
         const color = ["blue", "green", "purple", "pink", "orange", "red", "slate", "cyan"].includes(section.color) ? section.color : "blue";
+        const widthPercent = cleanSectionWidth(section.widthPercent);
         const items = Array.isArray(section.items) ? section.items : [];
 
         if (items.length > 200) {
@@ -462,10 +463,20 @@ function sanitizeConfig(config) {
             };
         });
 
-        return { id, title, icon, color, items: sanitizedItems };
+        return { id, title, icon, color, widthPercent, items: sanitizedItems };
     });
 
     return { sections: sanitizedSections };
+}
+
+// A finite numeric percentage prevents untrusted configuration from becoming CSS.
+// Missing widths from V4/V4.1 automatically remain full-width.
+function cleanSectionWidth(value) {
+    if (value === undefined || value === null) return 100;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 5 || value > 100) {
+        throw httpError(400, "Invalid section widthPercent (must be 5–100).");
+    }
+    return Math.round(value * 100) / 100;
 }
 
 function cleanInteger(value, min, max, field) {

@@ -1,3 +1,12 @@
+## 4.2.0 — Resizable side-by-side dashboard sections (2026-11-29)
+
+- Continuously resize each section horizontally using a pointer handle on its right edge, active only after authenticated Edit Mode login.
+- Store per-section `widthPercent` as a finite decimal percentage (5–100%; two decimal places). Older V4/V4.1 configs default to 100% and remain usable without migration.
+- Wrap fractional-width sections into rows with exact flex-gap compensation, preserving natural section heights and preventing horizontal overflow. Small viewports automatically use full-width sections.
+- Add an exact numeric width field in Edit Section, a one-click 100% reset and keyboard resize support.
+- Save when dragging ends through the existing CSRF-protected config API and automatic backup flow; the width is present in exports and restores.
+- Preserve bookmark imports and internal host/section drag-and-drop. Validate widths server-side and add API plus live Chromium pointer/layout regression tests.
+
 ## 4.1.0 — Browser bookmark drag-and-drop (2026-11-28)
 
 - Add one external bookmark, address-bar URL or webpage hyperlink by dropping it into an existing section in authenticated Edit Mode.

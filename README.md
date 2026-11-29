@@ -4,7 +4,7 @@
 
 ![Settings](https://github.com/user-attachments/assets/8de41972-cc29-407c-96d2-33cb8476b88e)
 
-A lightweight, self-hosted service dashboard with service search, favorites, Dashboard Icons, optional private access, HTTP/TCP/ICMP health checks, uptime history, TLS certificate expiry warnings, drag-and-drop editing and safe configuration backups.
+A lightweight, self-hosted service dashboard with service search, favorites, Dashboard Icons, optional private access, HTTP/TCP/ICMP health checks, uptime history, TLS certificate expiry warnings, drag-and-drop editing, freely resizable side-by-side sections and safe configuration backups.
 ## Features
 
 - **3.1 · Usability:** local search (`Ctrl+K`, `/`), favorites (saved in the current browser), filters for Online/Warning/Offline/Unknown/Maintenance, normal/compact/large layouts and optional hidden status labels
@@ -14,8 +14,23 @@ A lightweight, self-hosted service dashboard with service search, favorites, Das
 - **3.3 · Security:** optional password-protected **viewing** (in addition to protected editing), session cookies, CSRF protection, rate limiting and scrypt password hashes
 - **3.3 · Reliability:** configuration backups before saves/restores, retention (default last 100), validation and a preview before restoring
 - **3.3 · CI:** Node API/status-check tests and a headless Chrome integration test run **before** publishing the Docker image
+- **4.2 · Resizable sections:** drag a handle to any section width, freely arrange several sections per row, and keep saved widths across devices (with automatic wrapping on small screens)
 - **4.1 · Browser bookmark drag-and-drop:** in Edit Mode, drop an HTTP(S) bookmark, address-bar URL or web link into any section; review its title, URL, icon and destination before saving, with duplicate detection
 - **Existing functionality retained:** internal host/section drag-and-drop sorting, import/export, dark/light themes, colored sections, multiple host cards and status graphs
+
+## Freely resizable sections (4.2)
+
+1. Sign in and enter **Edit Mode**.
+2. Grab the **↔ resize handle** on the right edge of a section and drag left or right. Its width changes live, continuously, without column presets or fixed steps.
+3. Release the mouse to **save automatically**. DSdashboard stores the fractional width in `/site/config.json` with its normal configuration backup and CSRF-protected save.
+4. Make neighboring sections smaller so their combined percentages fit in one row. For example, 49.37% + 50.63%, or 31.67% + 32.13% + 36.20%. The space between sections is accounted for automatically.
+5. Use **Edit Section → Section width (%)** to type an exact width with decimals. Click **100%** on a resized section or double-click its resize handle to return to full width.
+
+The existing section drag handle **⋮⋮** still changes order; the **↔** handle changes width. You can still drag bookmarks/hosts into sections. The new layout affects viewing as well as editing, and width is saved per section, not in browser local storage. A section's height fits its contents automatically.
+
+The layout wraps to the next row when there is not enough room, and cards remain at least approximately 280px wide for readability. Below 760px viewport width, sections display at **100% width** and resizing controls are hidden; saved widths are retained for wider screens. Section widths are restricted to finite numbers in the range 5–100%, with up to two decimal places. A small configured percentage may appear wider when the 280px minimum applies.
+
+**Compatibility:** existing V4.0 and V4.1 configurations without `widthPercent` default to 100%, so your current sections look the same until you resize them. V4.2 adds one optional numeric `widthPercent` property per section. The old image can still display the config if you roll back, but saving the config from a pre-4.2 image will discard saved section widths. Back up your site and data volumes before deployment.
 
 ## Add browser bookmarks by drag-and-drop (4.1)
 
