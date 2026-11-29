@@ -99,20 +99,21 @@
         </div>
 
         <button class="button button-danger" id="toolbarExitButton" type="button">🔒 Exit Edit Mode</button>
+        <button id="editSidebarToggle" class="editor-tools-toggle hidden" type="button" aria-controls="editSidebar" aria-expanded="false">✎ Editor tools</button>
     </section>
 
     <section id="editModeNotice" class="edit-mode-notice hidden">
         <div class="notice-icon">i</div>
         <div>
             <strong>Edit Mode Active</strong>
-            <p>You can add, edit, delete and reorder sections and hosts. Drag the ↔ handle on a section’s right edge to resize it freely and place multiple sections side by side. Changes are saved to config.json and backed up automatically.</p>
+            <p>Arrange sections at their final viewing widths. The floating editor tools do not change the dashboard size. Hide the tools to get an unobstructed view, or use + Add Host in a section to reopen them. Changes are saved and backed up automatically.</p>
         </div>
     </section>
 
     <div id="appLayout" class="app-layout">
         <main id="dashboard" class="dashboard" aria-live="polite"></main>
 
-        <aside id="editSidebar" class="edit-sidebar hidden" aria-label="Edit mode side panels"></aside>
+        <aside id="editSidebar" class="edit-sidebar hidden" aria-label="Edit mode tools" data-side="right"></aside>
     </div>
 
     <section id="editPanels" class="edit-panels hidden" aria-label="Edit mode tools"></section>

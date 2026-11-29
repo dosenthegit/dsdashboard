@@ -42,6 +42,8 @@ body.light-theme {
 
 html {
     min-height: 100%;
+    /* Reserve the same scrollbar width in view and Edit Mode. */
+    scrollbar-gutter: stable;
 }
 
 body {
@@ -337,8 +339,10 @@ textarea:focus {
     padding: 0 28px;
 }
 
+/* Edit Mode and view mode use exactly the same dashboard width. The editor
+   floats over the page instead of taking a 380px grid column. */
 body.edit-mode .app-layout {
-    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-columns: minmax(0, 1fr);
 }
 
 /* Fractional-width flex rows: two 50% or three 33.33% sections share a row.
@@ -582,10 +586,58 @@ body.edit-mode .service-card {
 }
 
 .edit-sidebar {
+    position: fixed;
+    top: clamp(92px, 18vh, 190px);
+    bottom: 16px;
+    inset-inline-end: 16px;
+    z-index: 70;
+    width: min(380px, calc(100vw - 32px));
+    padding: 12px;
     display: flex;
     flex-direction: column;
     gap: 16px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--bg-soft);
+    box-shadow: var(--shadow);
 }
+.edit-sidebar[data-side="left"] {
+    inset-inline-end: auto;
+    inset-inline-start: 16px;
+}
+.editor-drawer-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    position: sticky;
+    top: -12px;
+    z-index: 2;
+    margin: -12px -12px 0;
+    padding: 12px 14px;
+    background: var(--bg-soft);
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+}
+.editor-tools-toggle {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 75;
+    padding: 12px 16px;
+    border: 1px solid var(--blue);
+    border-radius: 999px;
+    color: var(--text);
+    background: var(--bg-soft);
+    box-shadow: var(--shadow);
+    font-weight: 700;
+    cursor: pointer;
+}
+.editor-tools-toggle:hover,
+.editor-tools-toggle:focus-visible { background: var(--panel-strong); }
+
 
 .edit-panels {
     display: grid;
@@ -1039,15 +1091,16 @@ textarea {
     font-size: 13px;
 }
 
-@media (max-width: 1450px) {
-    body.edit-mode .app-layout {
-        grid-template-columns: 1fr;
+/* The floating drawer never changes #dashboard's size at any breakpoint.
+   On short/narrow screens it moves to a bottom sheet. */
+@media (max-width: 760px) {
+    .edit-sidebar,
+    .edit-sidebar[data-side="left"] {
+        inset: auto 8px 8px 8px;
+        width: auto;
+        max-height: min(75vh, 650px);
     }
-
-    .edit-sidebar {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+    .editor-tools-toggle { right: 12px; bottom: 12px; }
 }
 
 @media (max-width: 1180px) {
@@ -1123,9 +1176,6 @@ textarea {
         grid-template-columns: 1fr;
     }
 
-    .edit-sidebar {
-        grid-template-columns: 1fr;
-    }
 
     .form-grid,
     .modal-grid {

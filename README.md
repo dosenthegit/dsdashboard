@@ -18,6 +18,15 @@ A lightweight, self-hosted service dashboard with service search, favorites, Das
 - **4.1 · Browser bookmark drag-and-drop:** in Edit Mode, drop an HTTP(S) bookmark, address-bar URL or web link into any section; review its title, URL, icon and destination before saving, with duplicate detection
 - **Existing functionality retained:** internal host/section drag-and-drop sorting, import/export, dark/light themes, colored sections, multiple host cards and status graphs
 
+## Stable Edit Mode preview and floating editor tools (4.2.1)
+
+The dashboard uses **the same full available width** in Edit Mode and viewing mode. Instead of permanently reserving a 380px column, the **Add New Host**, **Edit Section** and **Add New Section** panels are displayed in a floating editor drawer.
+
+- Click **✕ Hide** or anywhere on the dashboard to collapse the drawer while adjusting section widths. Use the floating **✎ Editor tools** button to reopen it. Unsaved form input stays intact when hiding/showing the drawer.
+- The **+ Add Host** button on a section opens the drawer with that section selected, automatically moving the drawer to the opposite side of the window where possible.
+- On narrow screens, editor tools move to a scrollable bottom sheet. The normal dashboard still occupies the entire page width.
+- Saved width percentages, bookmarks and existing V4.2 behavior are unchanged. No configuration migration or new volume is needed.
+
 ## Freely resizable sections (4.2)
 
 1. Sign in and enter **Edit Mode**.

@@ -1,3 +1,21 @@
+# DSdashboard V4.2.1 — fixed Edit Mode layout
+
+This maintenance version replaces the fixed 380px editing column with floating, automatically positioned editing tools. Section widths and wrapping are now the same in Edit Mode and normal viewing mode; all other V4.2 features remain.
+
+Build on the Docker host running Dockhand:
+
+```bash
+docker build --no-cache -t dsdashboard:v4.2.1-test /opt/dsdashboard-v4/dsdashboard-main
+```
+
+Use the provided `compose.dsdashboard-v4.2.1-test.yaml` in the existing test stack (image `dsdashboard:v4.2.1-test`, `pull_policy: never`, port `8081`, test volumes unchanged) and select Recreate.
+
+Inside Edit Mode, click **✕ Hide** or on the dashboard to close the floating editor panel; click **✎ Editor tools** to restore it. **+ Add Host** in a section opens it and moves it to the opposite side. On mobile it docks as a bottom sheet.
+
+**Note:** The new sidebar overlays the page instead of shrinking it. You may need to hide the editor tools to see and interact with a covered right-side section. This is intentional: the layout preview remains accurate. No data migration is needed. Keep backup copies of test data and configuration before upgrading.
+
+---
+
 # DSdashboard 4.1 – installation and upgrade guide
 
 This archive contains the **complete** updated DSdashboard 4.1.0 source tree (all V4 features retained, plus bookmark drag-and-drop), including frontend, Node backend, tests and GitHub Actions workflow.

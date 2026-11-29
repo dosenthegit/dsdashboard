@@ -81,10 +81,37 @@ async function main() {
         await cdp.eval(`document.querySelector('.service-card-actions button[title="Health history"]').click()`);
         assert.equal(await cdp.eval(`document.querySelector('.history-modal')?.textContent.includes('24h:')`),true);
         await cdp.eval(`document.querySelector('.history-modal button').click()`);
+        // Capture the actual view-mode layout before entering Edit Mode.
+        const initialViewLayout = await cdp.eval(`(() => {
+            const r = document.querySelector('#dashboard').getBoundingClientRect();
+            return {left:r.left, width:r.width};
+        })()`);
         await cdp.eval(`document.querySelector('#editModeButton').click()`);
         await waitUntil(async () => cdp.eval(`!!document.querySelector('#loginForm')`), "offline login form");
         await cdp.eval(`document.querySelector('#adminPassword').value='dummy';document.querySelector('#loginForm').requestSubmit()`);
         await waitUntil(async () => cdp.eval(`document.body.classList.contains('edit-mode') && !!document.querySelector('#newHostCheckPort')`), "offline edit mode");
+        // The editor must NOT reserve a side column or resize the dashboard.
+        const initialEditLayout = await cdp.eval(`(() => {
+            const dashboard = document.querySelector('#dashboard').getBoundingClientRect();
+            const sidebar = document.querySelector('#editSidebar');
+            const panel = sidebar.getBoundingClientRect();
+            return {left:dashboard.left,width:dashboard.width,position:getComputedStyle(sidebar).position,
+                panelRight:panel.right,viewport:innerWidth, panelVisible:panel.width>0};
+        })()`);
+        assert.ok(Math.abs(initialViewLayout.width-initialEditLayout.width)<0.5, JSON.stringify({initialViewLayout,initialEditLayout}));
+        assert.ok(Math.abs(initialViewLayout.left-initialEditLayout.left)<0.5);
+        assert.equal(initialEditLayout.position,'fixed');
+        assert.equal(initialEditLayout.panelVisible,true);
+        assert.ok(initialEditLayout.panelRight<=initialEditLayout.viewport);
+        // A drawer may be hidden/reopened without shrinking the dashboard or losing input.
+        await cdp.eval(`document.querySelector('#newHostName').value='Draft service'; document.querySelector('.editor-drawer-header button').click()`);
+        assert.equal(await cdp.eval(`document.querySelector('#editSidebar').classList.contains('hidden')`),true);
+        assert.equal(await cdp.eval(`document.querySelector('#editSidebarToggle').classList.contains('hidden')`),false);
+        await cdp.eval(`document.querySelector('#editSidebarToggle').click()`);
+        assert.equal(await cdp.eval(`document.querySelector('#newHostName').value`),'Draft service');
+        await cdp.eval(`document.querySelector('#dashboard').dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}))`);
+        assert.equal(await cdp.eval(`document.querySelector('#editSidebar').classList.contains('hidden')`),true,'hovering into dashboard automatically hides editor');
+        await cdp.eval(`document.querySelector('#editSidebarToggle').click()`);
         await cdp.eval(`document.querySelector('.card-top-tools button[title="Edit host"]').click()`);
         await waitUntil(async () => cdp.eval(`!!document.querySelector('#editHostForm') && !!document.querySelector('.icon-browser-grid')`), "offline edit modal");
         await cdp.eval(`document.querySelector('#hostCheckType').value='tcp';document.querySelector('#hostCheckPort').value='8443';document.querySelector('#editHostForm').requestSubmit()`);
@@ -194,6 +221,12 @@ async function main() {
         await cdp.eval(`document.querySelectorAll('.dashboard-section')[1].querySelector('.section-actions button').click()`);
         await cdp.eval(`document.querySelector('#sectionWidthPercent').value='50.63'; document.querySelector('#sectionForm').requestSubmit()`);
         await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[1].widthPercent === 50.63`), 'fractional width of second section saved');
+        // Clicking Add Host inside a right-hand section reopens the drawer on the opposite edge.
+        await cdp.eval(`document.querySelectorAll('.dashboard-section')[1].querySelectorAll('.section-actions button')[1].click()`);
+        assert.equal(await cdp.eval(`document.querySelector('#editSidebar').dataset.side`),'left');
+        assert.equal(await cdp.eval(`document.querySelector('#newHostSection').value`),'1');
+        assert.equal(await cdp.eval(`document.querySelector('#editSidebar').classList.contains('hidden')`),false);
+        await cdp.eval(`document.querySelector('.editor-drawer-header button').click()`);
         const twoColumnLayout = await cdp.eval(`(() => { const [a,b] = [...document.querySelectorAll('.dashboard-section')].map(s=>s.getBoundingClientRect()); return {sameRow: Math.abs(a.top-b.top) < 2, aWidth:a.width, bWidth:b.width, gap:b.left-a.right, dashboardWidth:document.querySelector('#dashboard').getBoundingClientRect().width};})()`);
         assert.equal(twoColumnLayout.sameRow, true, JSON.stringify(twoColumnLayout));
         assert.ok(Math.abs(twoColumnLayout.aWidth + twoColumnLayout.bWidth + twoColumnLayout.gap - twoColumnLayout.dashboardWidth) < 2, JSON.stringify(twoColumnLayout));
@@ -256,22 +289,60 @@ async function main() {
         })()`);
         await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[2].widthPercent === 35.2`), 'keyboard section width saved');
 
+        // Measure actual section positions in Edit Mode before switching modes.
+        // Widths and row grouping must be pixel-identical after exiting.
+        const beforeExitLayout = await cdp.eval(`(() => {
+            const dash=document.querySelector('#dashboard').getBoundingClientRect();
+            return {width:dash.width,left:dash.left,sections:[...document.querySelectorAll('.dashboard-section')].map(s=>{
+                const r=s.getBoundingClientRect();return {left:r.left,width:r.width,top:r.top};})};
+        })()`);
         // Reset to full width and keep saved dimensions when leaving Edit Mode.
         await cdp.eval(`document.querySelector('.dashboard-section .section-reset-width').click()`);
         await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[0].widthPercent === 100`), 'reset to full width');
+        const finalEditLayout = await cdp.eval(`(() => {
+            const dash=document.querySelector('#dashboard').getBoundingClientRect();
+            return {width:dash.width,left:dash.left,sections:[...document.querySelectorAll('.dashboard-section')].map(s=>{
+                const r=s.getBoundingClientRect();return {left:r.left,width:r.width,top:r.top};})};
+        })()`);
         await cdp.eval(`document.querySelector('#toolbarExitButton').click()`);
         assert.equal(await cdp.eval(`document.querySelector('.section-resize-handle') === null`),true);
         assert.equal(await cdp.eval(`document.querySelectorAll('.dashboard-section').length`),3);
         assert.equal(await cdp.eval(`document.querySelectorAll('.dashboard-section')[1].style.flexBasis.includes('32.13%')`),true);
 
+        const finalViewLayout = await cdp.eval(`(() => {
+            const dash=document.querySelector('#dashboard').getBoundingClientRect();
+            return {width:dash.width,left:dash.left,sections:[...document.querySelectorAll('.dashboard-section')].map(s=>{
+                const r=s.getBoundingClientRect();return {left:r.left,width:r.width,top:r.top};})};
+        })()`);
+        assert.ok(Math.abs(finalEditLayout.width-finalViewLayout.width)<0.5,JSON.stringify({finalEditLayout,finalViewLayout}));
+        for (let i=0; i<finalEditLayout.sections.length; i++) {
+            const a=finalEditLayout.sections[i], b=finalViewLayout.sections[i];
+            assert.ok(Math.abs(a.left-b.left)<0.5 && Math.abs(a.width-b.width)<0.5,
+                `section ${i} moved after Edit Mode: ${JSON.stringify({a,b})}`);
+        }
+        assert.ok(beforeExitLayout.width>0 && beforeExitLayout.width===finalEditLayout.width);
         // On narrow screens, saved widths are ignored visually (but not discarded).
         await cdp.call('Emulation.setDeviceMetricsOverride',{width:600,height:960,deviceScaleFactor:1,mobile:false});
         const mobileWidths = await cdp.eval(`(() => { const main=document.querySelector('#dashboard').getBoundingClientRect(); return Array.from(document.querySelectorAll('.dashboard-section'),s=>({width:s.getBoundingClientRect().width,main:main.width}));})()`);
         assert.ok(mobileWidths.every(s=>Math.abs(s.width-s.main)<2),JSON.stringify(mobileWidths));
         assert.equal(await cdp.eval(`window.__mockApi.config.sections[1].widthPercent`),32.13);
 
+        // On mobile the floating drawer moves to a bounded bottom sheet.
+        await cdp.eval(`document.querySelector('#editModeButton').click()`);
+        await waitUntil(async () => cdp.eval(`document.body.classList.contains('edit-mode')`),'reopen edit on mobile');
+        await cdp.eval(`if (document.querySelector('#editSidebar').classList.contains('hidden')) document.querySelector('#editSidebarToggle').click()`);
+        const mobileDrawer = await cdp.eval(`(() => {
+            const rect=document.querySelector('#editSidebar').getBoundingClientRect();
+            const dash=document.querySelector('#dashboard').getBoundingClientRect();
+            return {left:rect.left,right:rect.right,bottom:rect.bottom,height:rect.height,
+                screenWidth:innerWidth,screenHeight:innerHeight,dashWidth:dash.width};
+        })()`);
+        assert.ok(mobileDrawer.left>=0 && mobileDrawer.right<=mobileDrawer.screenWidth &&
+            mobileDrawer.bottom<=mobileDrawer.screenHeight && mobileDrawer.height<=mobileDrawer.screenHeight*0.76,
+            JSON.stringify(mobileDrawer));
+        assert.ok(mobileDrawer.dashWidth>0);
         assert.deepEqual(cdp.exceptions, []);
-        console.log("Offline Chromium UI test passed: bookmarks, internal reorder, live pointer section resize, fractional widths, persistence, reset, and mobile wrap.");
+        console.log("Offline Chromium UI test passed: edit/view layout parity, floating responsive drawer, bookmarks, internal reorder, pointer resize, persistence, reset, and mobile wrap.");
     } finally {
         if (cdp) cdp.close();
         browser.kill('SIGTERM');

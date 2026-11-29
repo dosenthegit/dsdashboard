@@ -1,3 +1,12 @@
+## 4.2.1 — Edit Mode layout stability (2026-11-29)
+
+- Fix a 380px Edit Mode sidebar column that reduced the dashboard width and changed section wrapping on exit.
+- Keep the dashboard at identical width in viewing and editing modes; editor panels float in an independent, scrollable overlay.
+- Add a Hide button and a persistent Editor tools launcher so the overlay can be moved out of the way without losing unsaved form input.
+- Clicking the dashboard automatically hides the tools; a section's + Add Host opens them and chooses the opposite screen edge.
+- Adapt the overlay into a bottom sheet on narrow screens, without affecting saved section percentages or existing Docker/config volumes.
+- Expand Chromium regression tests to verify precise section width and row-layout parity when entering/exiting Edit Mode.
+
 ## 4.2.0 — Resizable side-by-side dashboard sections (2026-11-29)
 
 - Continuously resize each section horizontally using a pointer handle on its right edge, active only after authenticated Edit Mode login.
