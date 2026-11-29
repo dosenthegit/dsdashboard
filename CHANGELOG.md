@@ -1,3 +1,12 @@
+## 4.2.3 — Aligned service-card rows across sections (2026-11-29)
+
+- Align **all service card heights** across sections sharing the same visual row, even when one section has six cards and another has seven. Both the icons and footers keep matching horizontal baselines in Normal, Compact and Large modes.
+- Recalculate shared row heights from each card's natural content after resizing, filtering, status updates or entering/leaving Edit Mode. Long descriptions or wrapped metrics determine a safe shared height without clipping content.
+- Retain empty space at the bottom of a section with fewer cards, rather than stretching its final cards to occupy every available row.
+- Replace `auto-fit` with `auto-fill` in service grids to avoid widening the last few cards when the section has more available columns than services. Card widths remain responsive to the width the user chooses for each section.
+- Preserve section width percentages, row-aligned section borders and headers, centered editor popup, bookmark import, backups and existing volumes/config.
+- Add offline Chromium regressions for 6-vs-7 cards in Edit Mode (Normal / Compact / Large), actual view-mode card wrappers, and stable card width with different item counts.
+
 ## 4.2.2 — Centered editor & consistent section rows (2026-11-29)
 
 - Replace the edge-docked editing drawer with a centered, scrollable editor dialog. Add Host, Edit Section and Add Section are accessible as tabs; the dashboard keeps the same full width while editing.

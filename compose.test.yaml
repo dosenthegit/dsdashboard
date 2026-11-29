@@ -1,10 +1,10 @@
-# DSdashboard V4.2.2 - local Dockhand test stack (centered editor and aligned section rows).
+# DSdashboard V4.2.3 - local Dockhand test stack (aligned service-card rows).
 # First build the image on the SAME Docker host Dockhand uses:
-# docker build -t dsdashboard:v4.2.2-test /opt/dsdashboard-v4/dsdashboard-main
+# docker build -t dsdashboard:v4.2.3-test /opt/dsdashboard-v4/dsdashboard-main
 # Reuses the existing V4/V4.1 test volumes; production remains untouched.
 services:
   dsdashboard-v4-test:
-    image: dsdashboard:v4.2.2-test
+    image: dsdashboard:v4.2.3-test
     pull_policy: never
     container_name: dsdashboard-v4-test
     init: true

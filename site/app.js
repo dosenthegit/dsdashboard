@@ -722,9 +722,12 @@
         sectionAlignmentFrame = requestAnimationFrame(() => {
             sectionAlignmentFrame = 0;
             const sections = [...elements.dashboard.querySelectorAll(":scope > .dashboard-section")];
-            // Reset first: grouping must use natural header heights, never a
-            // previously synchronized height from another row or viewport.
-            sections.forEach(section => section.style.removeProperty("--section-row-header-height"));
+            // Start with natural heights. Otherwise old grid track heights could
+            // leak into a different row when resizing, filtering or reordering.
+            for (const section of sections) {
+                section.style.removeProperty("--section-row-header-height");
+                section.querySelector(":scope > .services-grid")?.style.removeProperty("grid-auto-rows");
+            }
             const rows = [];
             for (const section of sections) {
                 const top = section.getBoundingClientRect().top;
@@ -733,10 +736,33 @@
                 row.sections.push(section);
             }
             for (const row of rows) {
-                if (row.sections.length < 2) continue;
-                const height = Math.max(...row.sections.map(section => section.querySelector(".section-header")?.getBoundingClientRect().height || 0));
-                if (!height) continue;
-                row.sections.forEach(section => section.style.setProperty("--section-row-header-height", `${Math.ceil(height)}px`));
+                if (row.sections.length > 1) {
+                    const headerHeight = Math.max(...row.sections.map(section =>
+                        section.querySelector(".section-header")?.getBoundingClientRect().height || 0));
+                    if (headerHeight) row.sections.forEach(section =>
+                        section.style.setProperty("--section-row-header-height", `${Math.ceil(headerHeight)}px`));
+                }
+
+                // A grid normally sizes its rows independently. That makes a
+                // section with six cards look different from one with seven,
+                // especially if titles/metrics wrap at different widths.
+                // Use the tallest natural card in this visual section row as a
+                // shared *card* row height. Extra empty section space remains
+                // empty; it must not be redistributed over fewer cards.
+                const grids = row.sections.map(section =>
+                    section.querySelector(":scope > .services-grid"))
+                    .filter(grid => grid && !grid.classList.contains("hidden"));
+                let cardHeight = 0;
+                for (const grid of grids) {
+                    for (const card of grid.children) {
+                        if (!card.matches(".service-card, .service-card-shell")) continue;
+                        cardHeight = Math.max(cardHeight, card.getBoundingClientRect().height);
+                    }
+                }
+                if (cardHeight > 0) {
+                    const sharedHeight = `${Math.ceil(cardHeight)}px`;
+                    grids.forEach(grid => { if (grid.children.length) grid.style.gridAutoRows = sharedHeight; });
+                }
             }
         });
     }

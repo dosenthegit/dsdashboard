@@ -1,3 +1,33 @@
+# DSdashboard V4.2.3 — equal-height service cards across section rows
+
+This release builds on V4.2.2. Service cards in **sections on the same horizontal row** now use the same height, including when one section contains **6 cards** and another **7 cards**. Icons and status footers align by row. If the sections have unequal counts, extra space remains below the shorter grid. The service grid's `auto-fill` columns also prevent sparse sections from stretching their remaining cards just because they have fewer services. Card widths remain responsive to each section's freely selected width.
+
+## Upgrade your existing Dockhand V4 test stack
+
+1. Optionally back up `/opt/dsdashboard-v4/test-site` and `/opt/dsdashboard-v4/test-data`.
+2. Unzip so the source files sit under `/opt/dsdashboard-v4/dsdashboard-main/`.
+3. Build the image on the SAME Docker host Dockhand uses:
+
+```sh
+docker build --no-cache -t dsdashboard:v4.2.3-test /opt/dsdashboard-v4/dsdashboard-main
+```
+
+4. In Dockhand update the existing test stack to `compose.dsdashboard-v4.2.3-test.yaml`; keep your existing `DASHBOARD_ADMIN_PASSWORD` and choose **Recreate**. Use the existing test mounts `/opt/dsdashboard-v4/test-site:/site` and `/opt/dsdashboard-v4/test-data:/data`, and port `8081`. Do not copy your real runtime configuration into the source archive.
+5. Resize two sections onto a single row. In Edit Mode and viewing mode verify consistent card heights with unequal card counts (e.g. 6/7), and check Normal / Compact / Large modes. Reload the page to verify the saved section sizes still apply. Use Ctrl+Shift+R if old frontend assets remain cached.
+
+No configuration migration is needed. V4.2.3 modifies only frontend CSS/JavaScript, tests and documentation; all backend APIs, status checking and security settings remain unchanged. All UI tests use mocked browser APIs and do not send real requests to your services.
+
+### Local validation
+
+```sh
+npm run check
+npm test
+npm run test:browser:offline
+npm run test:browser
+```
+
+---
+
 # DSdashboard V4.2.2 — centered editor and synchronized section heights
 
 **What changed:** Add Host / Edit Section / Add Section tools are now in a centered tabbed dialog (rather than a right or left sidebar). Sections sharing a row have the same bottom edge; section headers line up and service icons use a consistent 42/28/48px slot for Normal/Compact/Large layouts.

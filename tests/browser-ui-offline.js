@@ -245,6 +245,100 @@ async function main() {
         const twoColumnLayout = await cdp.eval(`(() => { const [a,b] = [...document.querySelectorAll('.dashboard-section')].map(s=>s.getBoundingClientRect()); return {sameRow: Math.abs(a.top-b.top) < 2, aWidth:a.width, bWidth:b.width, gap:b.left-a.right, dashboardWidth:document.querySelector('#dashboard').getBoundingClientRect().width};})()`);
         assert.equal(twoColumnLayout.sameRow, true, JSON.stringify(twoColumnLayout));
         assert.ok(Math.abs(twoColumnLayout.aWidth + twoColumnLayout.bWidth + twoColumnLayout.gap - twoColumnLayout.dashboardWidth) < 2, JSON.stringify(twoColumnLayout));
+        // auto-fill must not stretch a lone card to fill a wide section;
+        // the column width remains the same after adding more cards.
+        const stableColumnWidth = await cdp.eval(String.raw`(() => {
+            const section=document.createElement('section');
+            section.className='dashboard-section';
+            section.style.width='800px';
+            const grid=document.createElement('div');grid.className='services-grid';
+            section.append(grid);document.body.append(section);
+            const original=document.querySelector('#dashboard .service-card');
+            grid.append(original.cloneNode(true));
+            const soloWidth=grid.firstChild.getBoundingClientRect().width;
+            for (let i=1;i<7;i++) grid.append(original.cloneNode(true));
+            const crowdedWidth=grid.firstChild.getBoundingClientRect().width;
+            const columns=getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;
+            section.remove();
+            return {soloWidth,crowdedWidth,columns};
+        })()`);
+        assert.ok(stableColumnWidth.columns >= 2 &&
+            Math.abs(stableColumnWidth.soloWidth - stableColumnWidth.crowdedWidth) < 1.5,
+            JSON.stringify(stableColumnWidth));
+
+        // V4.2.3 regression: two side-by-side sections with 6 versus 7 cards
+        // must give every card an equal height and align corresponding rows.
+        // Different-length descriptions force unequal natural card heights.
+        const originalGridCounts = await cdp.eval(String.raw`(() => {
+            const grids = [...document.querySelectorAll('.dashboard-section .services-grid')].slice(0, 2);
+            const counts = grids.map(grid => grid.children.length);
+            for (const [index, grid] of grids.entries()) {
+                const first = grid.querySelector('.service-card');
+                while (grid.children.length < (index === 0 ? 6 : 7)) {
+                    const clone = first.cloneNode(true);
+                    clone.classList.add('fixture-service');
+                    clone.querySelector('.card-title').textContent = 'Extra card ' + grid.children.length;
+                    clone.querySelector('.card-description').textContent = index === 1 && grid.children.length === 6
+                        ? 'A much longer description deliberately wraps over several lines to give this card a taller intrinsic height, without any fixed height assumptions.'
+                        : 'Short service';
+                    grid.append(clone);
+                }
+            }
+            window.dispatchEvent(new Event('resize'));
+            return counts;
+        })()`);
+        const rowParity = async () => await cdp.eval(String.raw`(() => {
+            const grids = [...document.querySelectorAll('.dashboard-section .services-grid')].slice(0, 2);
+            const cardRows = grids.map(grid => {
+                const cards = [...grid.children];
+                const cols = getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;
+                return {cols, heights:cards.map(card => card.getBoundingClientRect().height),
+                    rowTops: cards.filter((_, i) => i % cols === 0).map(card => card.getBoundingClientRect().top),
+                    trackHeight:grid.style.gridAutoRows};
+            });
+            return {counts: grids.map(g=>g.children.length), cardRows};
+        })()`);
+        await waitUntil(async () => {
+            const p = await rowParity();
+            return p.counts.join(',') === '6,7' && p.cardRows.every(g=>g.trackHeight.endsWith('px'));
+        }, 'six versus seven service rows aligned');
+        for (const mode of ['normal','compact','large']) {
+            await cdp.eval(`(() => {
+                const control=document.querySelector('#layoutMode');
+                control.value=${JSON.stringify(mode)};
+                control.dispatchEvent(new Event('change'));
+            })()`);
+            await waitUntil(async () => {
+                const p = await rowParity();
+                return p.cardRows.every(g => g.trackHeight.endsWith('px'));
+            }, `synchronized ${mode} service rows`);
+            const parity = await rowParity();
+            if (mode === 'normal' && process.env.DASHBOARD_CARD_ROWS_SCREENSHOT) {
+                const shot = await cdp.call('Page.captureScreenshot', {format:'png', captureBeyondViewport:true});
+                fs.writeFileSync(process.env.DASHBOARD_CARD_ROWS_SCREENSHOT, Buffer.from(shot.data, 'base64'));
+            }
+            const allHeights = parity.cardRows.flatMap(g => g.heights);
+            assert.ok(allHeights.every(h => Math.abs(h-allHeights[0]) < 1.5),
+                `${mode}: heights differ: ${JSON.stringify(parity)}`);
+            assert.ok(parity.cardRows.every(g=>g.cols >= 1), JSON.stringify(parity));
+            const overlapRows = Math.min(...parity.cardRows.map(g=>g.rowTops.length));
+            for (let index=0; index<overlapRows; index++) {
+                assert.ok(Math.abs(parity.cardRows[0].rowTops[index]-parity.cardRows[1].rowTops[index]) < 2,
+                    `${mode}: card row ${index} does not line up: ${JSON.stringify(parity)}`);
+            }
+        }
+        await cdp.eval(`(() => {
+            document.querySelector('#layoutMode').value='normal';
+            document.querySelector('#layoutMode').dispatchEvent(new Event('change'));
+            for (const fixture of document.querySelectorAll('.fixture-service')) fixture.remove();
+            window.dispatchEvent(new Event('resize'));
+        })()`);
+        await waitUntil(async () => {
+            const p=await rowParity();
+            return p.counts.join(',') === originalGridCounts.join(',');
+        }, 'temporary 6-vs-7 fixtures removed');
+        // Let the card alignment animation frame settle before pointer hit-testing.
+        await cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
 
         // A real pointer drag resizes live, without saving until mouse release.
         const grip = await cdp.eval(`(() => { const r=document.querySelector('.section-resize-handle').getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
@@ -348,6 +442,41 @@ async function main() {
                 `section ${i} moved after Edit Mode: ${JSON.stringify({a,b})}`);
         }
         assert.ok(beforeExitLayout.width>0 && beforeExitLayout.width===finalEditLayout.width);
+        // Recheck the wrapper-based view mode, not just Edit Mode's article cards.
+        const viewGridCounts = await cdp.eval(String.raw`(() => {
+            const grids=[...document.querySelectorAll('.dashboard-section .services-grid')].slice(1,3);
+            const original=grids.map(g=>g.children.length);
+            grids.forEach((grid,index) => {
+                const base=grid.querySelector('.service-card-shell') || document.querySelector('.service-card-shell');
+                while (grid.children.length < (index === 0 ? 6 : 7)) {
+                    const clone=base.cloneNode(true);
+                    clone.classList.add('fixture-view-service');
+                    clone.querySelector('.card-description').textContent = index === 1 && grid.children.length === 6
+                        ? 'Long service details wrap to several lines in one card, while all other cards keep short descriptions.'
+                        : 'Short text';
+                    grid.append(clone);
+                }
+            });
+            window.dispatchEvent(new Event('resize'));
+            return original;
+        })()`);
+        await cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+        await waitUntil(async () => cdp.eval(`(() => {
+            const grids=[...document.querySelectorAll('.dashboard-section .services-grid')].slice(1,3);
+            const tiles=grids.flatMap(grid=>[...grid.children]);
+            const heights=tiles.map(tile=>tile.getBoundingClientRect().height);
+            return grids.map(g=>g.children.length).join(',')==='6,7' &&
+                grids.every(g=>g.style.gridAutoRows.endsWith('px')) &&
+                heights.every(h=>Math.abs(h-heights[0])<1.5);
+        })()`), 'six versus seven view-mode cards share a common height');
+        await cdp.eval(`(() => {
+            for (const fixture of document.querySelectorAll('.fixture-view-service')) fixture.remove();
+            window.dispatchEvent(new Event('resize'));
+        })()`);
+        await waitUntil(async () => {
+            const counts=await cdp.eval(`[...document.querySelectorAll('.dashboard-section .services-grid')].slice(1,3).map(g=>g.children.length)`);
+            return counts.join(',')===viewGridCounts.join(',');
+        }, 'view-mode fixture cleanup');
         // On narrow screens, saved widths are ignored visually (but not discarded).
         await cdp.call('Emulation.setDeviceMetricsOverride',{width:600,height:960,deviceScaleFactor:1,mobile:false});
         const mobileWidths = await cdp.eval(`(() => { const main=document.querySelector('#dashboard').getBoundingClientRect(); return Array.from(document.querySelectorAll('.dashboard-section'),s=>({width:s.getBoundingClientRect().width,main:main.width}));})()`);
@@ -369,7 +498,7 @@ async function main() {
             JSON.stringify(mobileDrawer));
         assert.ok(mobileDrawer.dashWidth>0);
         assert.deepEqual(cdp.exceptions, []);
-        console.log("Offline Chromium UI test passed: edit/view layout parity, centered responsive modal, equal row heights, uniform icon sizes, bookmarks, internal reorder, pointer resize, persistence, reset, and mobile wrap.");
+        console.log("Offline Chromium UI test passed: edit/view layout parity, centered responsive modal, matched 6-vs-7 card heights across Normal/Compact/Large, section rows, uniform icon sizes, bookmarks, internal reorder, pointer resize, persistence, reset, and mobile wrap.");
     } finally {
         if (cdp) cdp.close();
         browser.kill('SIGTERM');

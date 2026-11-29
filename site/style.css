@@ -438,7 +438,7 @@ body.edit-mode .app-layout {
 
 .services-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
     gap: 14px;
     align-content: start;
 }
@@ -1271,14 +1271,14 @@ textarea {
 .status-card-unknown { border-color: rgba(148,163,184,.22); }
 .status-card-maintenance { border-color: rgba(96,165,250,.25); }
 .hide-service-status .service-card .card-footer .status { display: none; }
-body.layout-compact .services-grid { grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 9px; }
+body.layout-compact .services-grid { grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 9px; }
 body.layout-compact .service-card { min-height: 125px; padding: 15px 14px 12px; }
 body.layout-compact .service-card-shell .service-card { padding-right: 75px; }
 body.layout-compact .card-icon { font-size: 28px; margin-bottom: 8px; }
 body.layout-compact .card-icon .dashboard-icon-img { width: 28px; height: 28px; }
 body.layout-compact .card-title { font-size: 15px; }
 body.layout-compact .card-footer { margin-top: 9px; }
-body.layout-large .services-grid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+body.layout-large .services-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
 body.layout-large .service-card { min-height: 225px; padding: 26px; }
 body.layout-large .service-card-shell .service-card { padding-right: 90px; }
 body.layout-large .card-icon { font-size: 48px; }
@@ -1457,3 +1457,12 @@ body.layout-large { --service-icon-slot: 48px; --service-emoji-size: 48px; }
     object-fit: contain;
     flex-shrink: 0;
 }
+
+/* V4.2.3: align service-card row tracks across side-by-side sections.
+   auto-fill above reserves empty columns, so a section with fewer service
+   cards does not stretch its remaining cards simply because of item count.
+   The pixel height is measured from natural content in alignSectionRows(),
+   recalculated after resizes, mode changes and filtering. Keep section grids
+   at intrinsic height: a shorter section must retain blank space below its
+   final card rather than stretch a smaller card count to fill its neighbor. */
+.dashboard-section > .services-grid { align-content: start; flex: 0 0 auto; }

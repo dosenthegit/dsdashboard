@@ -14,10 +14,19 @@ A lightweight, self-hosted service dashboard with service search, favorites, Das
 - **3.3 · Security:** optional password-protected **viewing** (in addition to protected editing), session cookies, CSRF protection, rate limiting and scrypt password hashes
 - **3.3 · Reliability:** configuration backups before saves/restores, retention (default last 100), validation and a preview before restoring
 - **3.3 · CI:** Node API/status-check tests and a headless Chrome integration test run **before** publishing the Docker image
+- **4.2.3 · Consistent service-card rows:** cards in neighboring sections align by row even when the sections have different numbers of services, and sparse sections no longer stretch the remaining card widths
 - **4.2.2 · Centered editor and aligned rows:** Add Host / Edit Section / Add Section tabs, equal-height section rows, consistent service icon slots
 - **4.2 · Resizable sections:** drag a handle to any section width, freely arrange several sections per row, and keep saved widths across devices (with automatic wrapping on small screens)
 - **4.1 · Browser bookmark drag-and-drop:** in Edit Mode, drop an HTTP(S) bookmark, address-bar URL or web link into any section; review its title, URL, icon and destination before saving, with duplicate detection
 - **Existing functionality retained:** internal host/section drag-and-drop sorting, import/export, dark/light themes, colored sections, multiple host cards and status graphs
+
+## Consistent service-card dimensions and row baselines (4.2.3)
+
+Service cards in **sections sharing the same horizontal row** now use the same card height throughout that row. If one section has **six** services and another has **seven**, icons, card tops and status/footer bottoms align on the same horizontal baselines. Sections with fewer card rows retain **blank space at the bottom** instead of inflating their cards to fill the section height. The grid remeasures card contents when you resize sections, switch Normal/Compact/Large modes, filter services or enter/exit Edit Mode; long descriptions are not clipped by an arbitrary fixed height.
+
+The service grid also uses CSS `auto-fill` so a section with just one or two services does **not** automatically stretch those cards across all unused column slots. Their width still follows the **section width** and current layout mode; two sections with different widths need not have exactly the same card width. Existing fixed 42/28/48px icon slots are unchanged.
+
+No `config.json` migration, new API, additional Docker permissions or volume changes are required. Update the image and recreate the existing Dockhand test stack. Check both Edit Mode and normal viewing mode after a hard reload.
 
 ## Centered editor and aligned section rows (4.2.2)
 
