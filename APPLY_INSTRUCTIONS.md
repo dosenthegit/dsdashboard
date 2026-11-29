@@ -1,3 +1,35 @@
+# DSdashboard V4.2.4 — full-width service cards in flexible sections
+
+In V4.2.3 the service grid's `auto-fill` reserved empty columns, so a section
+with only one or two hosts showed small cards on the left and unused space to
+the right. V4.2.4 changes the service grid to `auto-fit`. Now a single service
+card can fill the section's full width and two cards each use about half of it.
+The synchronized heights of cards in side-by-side sections remain supported.
+
+## Upgrade the Dockhand V4 test stack
+
+1. Optionally back up `/opt/dsdashboard-v4/test-site` and `/opt/dsdashboard-v4/test-data`.
+2. Unzip this archive so `Dockerfile`, `server.js` and `site/` are under `/opt/dsdashboard-v4/dsdashboard-main/`.
+3. Build the image **on the Docker host Dockhand uses**:
+
+```sh
+docker build --no-cache -t dsdashboard:v4.2.4-test /opt/dsdashboard-v4/dsdashboard-main
+```
+
+4. Replace your existing test stack's Compose with `compose.dsdashboard-v4.2.4-test.yaml` and choose **Recreate**, keeping the configured `DASHBOARD_ADMIN_PASSWORD`.
+5. Open a full-width section containing one or two hosts and check that the cards use the available width. Then verify a row of two resized sections containing six versus seven hosts in Normal, Compact and Large modes. Test in both Edit Mode and normal view.
+6. Hard refresh the browser (`Ctrl+Shift+R`) if a previous stylesheet remains cached.
+
+Port `8081` and volumes `/opt/dsdashboard-v4/test-site:/site` and `/opt/dsdashboard-v4/test-data:/data` are unchanged. No `config.json` migration or backend change is required.
+
+```sh
+npm run check
+npm test
+npm run test:browser:offline
+```
+
+---
+
 # DSdashboard V4.2.3 — equal-height service cards across section rows
 
 This release builds on V4.2.2. Service cards in **sections on the same horizontal row** now use the same height, including when one section contains **6 cards** and another **7 cards**. Icons and status footers align by row. If the sections have unequal counts, extra space remains below the shorter grid. The service grid's `auto-fill` columns also prevent sparse sections from stretching their remaining cards just because they have fewer services. Card widths remain responsive to each section's freely selected width.

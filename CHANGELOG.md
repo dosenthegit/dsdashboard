@@ -1,3 +1,12 @@
+## 4.2.4 — Fluid service-card widths restored (2026-11-29)
+
+- Fix regression introduced in 4.2.3: empty CSS grid columns no longer reserve space next to a few service cards in a wide section.
+- Use CSS Grid `auto-fit` for Normal, Compact and Large layouts so one card fills its section, two cards share the full available width, and larger groups distribute across responsive columns.
+- Keep 4.2.3 shared card-row heights and section/border alignment with 6 versus 7 cards on the same dashboard row, without stretching card heights to fill empty vertical section space.
+- Allow narrow user-resized sections in Large/Compact layout without a fixed minimum grid column causing horizontal overflow.
+- Add Chromium pixel-layout regressions for sparse vs filled grids, full-width cards, 6/7 cards, and all layout modes.
+- Preserve all existing config fields, volume mounts, Docker healthchecks and backend APIs.
+
 ## 4.2.3 — Aligned service-card rows across sections (2026-11-29)
 
 - Align **all service card heights** across sections sharing the same visual row, even when one section has six cards and another has seven. Both the icons and footers keep matching horizontal baselines in Normal, Compact and Large modes.

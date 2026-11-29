@@ -75,6 +75,21 @@ async function main() {
         await cdp.call("Runtime.evaluate", { expression: appScript, awaitPromise: false });
         await cdp.eval(`document.dispatchEvent(new Event('DOMContentLoaded'))`);
         await waitUntil(async () => cdp.eval(`document.querySelector('#servicesCount')?.textContent === '2' && document.querySelectorAll('.service-card').length === 2`), "offline initial rendering");
+        // V4.2.4: a real full-width section with only two services must use
+        // *all* available horizontal space, in view mode as well as Edit Mode.
+        const initialTwoCardFill = await cdp.eval(String.raw`(() => {
+            const grid=document.querySelector('.dashboard-section .services-grid');
+            const cards=[...grid.children].map(c=>c.getBoundingClientRect());
+            const area=grid.getBoundingClientRect();
+            return {gridWidth:area.width, leftGap:cards[0].left-area.left,
+                rightGap:area.right-cards[cards.length-1].right,
+                cardWidths:cards.map(c=>c.width)};
+        })()`);
+        assert.ok(initialTwoCardFill.gridWidth > 750, JSON.stringify(initialTwoCardFill));
+        assert.ok(initialTwoCardFill.cardWidths.every(w=>w > initialTwoCardFill.gridWidth*0.40),
+            `Two sparse cards should split the section width: ${JSON.stringify(initialTwoCardFill)}`);
+        assert.ok(Math.abs(initialTwoCardFill.leftGap) < 2 && Math.abs(initialTwoCardFill.rightGap) < 2,
+            `Sparse cards leave unused columns: ${JSON.stringify(initialTwoCardFill)}`);
         await cdp.eval(`document.querySelector('#serviceSearch').value='docker';document.querySelector('#serviceSearch').dispatchEvent(new Event('input'))`);
         assert.equal(await cdp.eval(`document.querySelectorAll('.service-card').length`),1);
         await cdp.eval(`document.querySelector('#serviceSearch').value='';document.querySelector('#serviceSearch').dispatchEvent(new Event('input'))`);
@@ -245,26 +260,49 @@ async function main() {
         const twoColumnLayout = await cdp.eval(`(() => { const [a,b] = [...document.querySelectorAll('.dashboard-section')].map(s=>s.getBoundingClientRect()); return {sameRow: Math.abs(a.top-b.top) < 2, aWidth:a.width, bWidth:b.width, gap:b.left-a.right, dashboardWidth:document.querySelector('#dashboard').getBoundingClientRect().width};})()`);
         assert.equal(twoColumnLayout.sameRow, true, JSON.stringify(twoColumnLayout));
         assert.ok(Math.abs(twoColumnLayout.aWidth + twoColumnLayout.bWidth + twoColumnLayout.gap - twoColumnLayout.dashboardWidth) < 2, JSON.stringify(twoColumnLayout));
-        // auto-fill must not stretch a lone card to fill a wide section;
-        // the column width remains the same after adding more cards.
-        const stableColumnWidth = await cdp.eval(String.raw`(() => {
+        // V4.2.4 regression: responsive service grids MUST fill free horizontal
+        // space instead of reserving invisible auto-fill columns. Verify all
+        // layout modes with one, two and seven cards, and a very narrow section.
+        const fluidCardWidths = await cdp.eval(String.raw`(() => {
             const section=document.createElement('section');
             section.className='dashboard-section';
             section.style.width='800px';
-            const grid=document.createElement('div');grid.className='services-grid';
-            section.append(grid);document.body.append(section);
+            const grid=document.createElement('div'); grid.className='services-grid';
+            section.append(grid); document.body.append(section);
             const original=document.querySelector('#dashboard .service-card');
-            grid.append(original.cloneNode(true));
-            const soloWidth=grid.firstChild.getBoundingClientRect().width;
-            for (let i=1;i<7;i++) grid.append(original.cloneNode(true));
-            const crowdedWidth=grid.firstChild.getBoundingClientRect().width;
-            const columns=getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;
+            const rows=[];
+            for (const mode of ['normal','compact','large']) {
+                document.body.classList.remove('layout-normal','layout-compact','layout-large');
+                document.body.classList.add('layout-'+mode);
+                grid.replaceChildren(original.cloneNode(true));
+                const available=grid.getBoundingClientRect().width;
+                const one=grid.firstChild.getBoundingClientRect().width;
+                grid.append(original.cloneNode(true));
+                const two=[...grid.children].map(c=>c.getBoundingClientRect().width);
+                for (let i=2;i<7;i++) grid.append(original.cloneNode(true));
+                const crowded=grid.firstChild.getBoundingClientRect().width;
+                section.style.width='280px';
+                const narrowAvailable=grid.getBoundingClientRect().width;
+                const narrowCards=[...grid.children].map(c=>c.getBoundingClientRect());
+                const narrowOverflow=narrowCards.some(rect=>rect.width>narrowAvailable+1 ||
+                    rect.right>grid.getBoundingClientRect().right+1);
+                rows.push({mode, available, one, two, crowded, narrowAvailable, narrowOverflow});
+                section.style.width='800px';
+            }
+            document.body.classList.remove('layout-normal','layout-compact','layout-large');
+            document.body.classList.add('layout-normal');
             section.remove();
-            return {soloWidth,crowdedWidth,columns};
+            return rows;
         })()`);
-        assert.ok(stableColumnWidth.columns >= 2 &&
-            Math.abs(stableColumnWidth.soloWidth - stableColumnWidth.crowdedWidth) < 1.5,
-            JSON.stringify(stableColumnWidth));
+        for (const sample of fluidCardWidths) {
+            assert.ok(Math.abs(sample.one-sample.available) < 2,
+                `Single card must fill its whole section (${sample.mode}): ${JSON.stringify(sample)}`);
+            assert.ok(sample.two.every(width=>width>sample.available*0.43) &&
+                Math.abs(sample.two[0]-sample.two[1])<2,
+                `Two cards must divide the available width (${sample.mode}): ${JSON.stringify(sample)}`);
+            assert.ok(sample.crowded>0 && sample.crowded<=sample.available && !sample.narrowOverflow,
+                `Crowded/narrow layout must not overflow (${sample.mode}): ${JSON.stringify(sample)}`);
+        }
 
         // V4.2.3 regression: two side-by-side sections with 6 versus 7 cards
         // must give every card an equal height and align corresponding rows.
@@ -498,7 +536,7 @@ async function main() {
             JSON.stringify(mobileDrawer));
         assert.ok(mobileDrawer.dashWidth>0);
         assert.deepEqual(cdp.exceptions, []);
-        console.log("Offline Chromium UI test passed: edit/view layout parity, centered responsive modal, matched 6-vs-7 card heights across Normal/Compact/Large, section rows, uniform icon sizes, bookmarks, internal reorder, pointer resize, persistence, reset, and mobile wrap.");
+        console.log("Offline Chromium UI test passed: fluid 1/2/7-card widths in all layouts, matched 6-vs-7 card heights, edit/view layout parity, centered modal, section rows, icons, bookmarks, reorder, resizing and mobile wrap.");
     } finally {
         if (cdp) cdp.close();
         browser.kill('SIGTERM');
