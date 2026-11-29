@@ -1,4 +1,3 @@
-> **4.2.4 release (2026-11-29):** Fixed a V4.2.3 regression where service tiles stopped expanding to fill a wide section. Normal, Compact and Large views now use `auto-fit` CSS grids: sparse sections are fluid horizontally while card-row height alignment remains intact. See `APPLY_INSTRUCTIONS.md` for the Dockhand test upgrade.
 
 # DSDashboard
 
