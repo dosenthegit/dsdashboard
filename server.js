@@ -21,7 +21,8 @@ const ICON_CACHE_DIR = path.join(DATA_DIR, "icon-cache");
 const ICON_INDEX_FILE = path.join(ICON_CACHE_DIR, "catalog.json");
 const FAVICON_DIR = path.join(DATA_DIR, "favicon-cache");
 const FAVICON_INDEX = path.join(FAVICON_DIR, "index.json");
-const FAVICON_ENABLED = String(process.env.DASHBOARD_FAVICONS_ENABLED || "false").toLowerCase() === "true";
+// Enabled by default. Explicit false (or an invalid value) disables outbound favicon fetches.
+const FAVICON_ENABLED = String(process.env.DASHBOARD_FAVICONS_ENABLED ?? "true").trim().toLowerCase() === "true";
 const FAVICON_PATTERN = /^fav:([a-f0-9]{64})\.(png|ico|webp)$/;
 const FAVICON_FILE_PATTERN = /^([a-f0-9]{64})\.(png|ico|webp)$/;
 const FAVICON_MAX_FILES = 300;
@@ -148,7 +149,7 @@ async function handleApi(req, res, pathname) {
     if (req.method === "POST" && pathname === "/api/favicon") {
         if (!requireCsrf(req, res, session)) return;
         if (!FAVICON_ENABLED) {
-            sendJson(res, 403, { error: "Site favicon fetching is disabled. Enable DASHBOARD_FAVICONS_ENABLED in Docker Compose." });
+            sendJson(res, 403, { error: "Site favicon fetching is disabled. Set DASHBOARD_FAVICONS_ENABLED=true or remove the override." });
             return;
         }
         await handleFaviconFetch(req, res, session);

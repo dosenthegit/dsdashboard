@@ -1335,7 +1335,7 @@
             if (!form.isConnected) return;
             button.hidden = !settings.enabled;
             info.textContent = settings.enabled ? "Only public websites · cached in /data · local hosts blocked" :
-                "Favicon fetching is disabled (DASHBOARD_FAVICONS_ENABLED=false).";
+                "Favicon fetching disabled by server setting (DASHBOARD_FAVICONS_ENABLED=false).";
         });
         return { loadAutomatically: () => fetchFavicon(false) };
     }

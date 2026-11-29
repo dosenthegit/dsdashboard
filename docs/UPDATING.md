@@ -38,3 +38,10 @@ Note: in 4.0.0 HTTP 4xx/5xx now report Offline by default. For health endpoints 
 - In **Edit Mode**, drag the **↔ handle** at the right edge of a section, or enter an exact decimal width in **Edit Section**. The existing **⋮⋮** handle still reorders sections.
 - For a two-column row, set widths totaling approximately 100%; multiple sections can share a row when viewport and minimum readable widths permit. At viewport widths below 760px, sections are stacked full-width while saved width preferences remain intact.
 - Widths are included in normal config backups and imports. If you later downgrade to a pre-4.2 image and save configuration there, your section-width values may be lost; restore the V4.2 backup if needed.
+
+## Upgrading from 4.2.5 to 4.2.6
+
+- Public website favicon discovery becomes enabled by default when `DASHBOARD_FAVICONS_ENABLED` is absent. Only authenticated editors can trigger downloads.
+- Set `DASHBOARD_FAVICONS_ENABLED=false` in Docker Compose or `.env` to disable and recreate the container.
+- Retain the current `/site` and `/data` mounts. No migration, network privileges or additional Docker volumes are needed.
+- The V4.2.4 card/section layout is unchanged. Back up `/data/favicon-cache` with the data volume if you want locally cached favicons retained.

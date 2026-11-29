@@ -25,11 +25,12 @@ async function runServer(allowed, callback) {
         { id: "default", title: "Default", items: [ { id: "host", name: "Host", url: "https://www.aftonbladet.se", icon: "🌐" } ] }
     ] }));
     const port = await freePort();
+    const env = { ...process.env, PORT: String(port), SITE_DIR: site, DATA_DIR: data,
+        DASHBOARD_ADMIN_PASSWORD: "test-strong-password-01234" };
+    if (allowed === undefined) delete env.DASHBOARD_FAVICONS_ENABLED; // Exercise the actual default.
+    else env.DASHBOARD_FAVICONS_ENABLED = String(allowed);
     const child = spawn(process.execPath, ["server.js"], {
-        cwd: path.resolve(__dirname, ".."),
-        env: { ...process.env, PORT: String(port), SITE_DIR: site, DATA_DIR: data,
-            DASHBOARD_ADMIN_PASSWORD: "test-strong-password-01234", DASHBOARD_FAVICONS_ENABLED: String(allowed) },
-        stdio: "pipe"
+        cwd: path.resolve(__dirname, ".."), env, stdio: "pipe"
     });
     let stderr = "";
     child.stderr.on("data", c => stderr += c);
@@ -61,7 +62,20 @@ async function runServer(allowed, callback) {
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WZ9e1QAAAAASUVORK5CYII=", "base64");
 
-test("favicon API is disabled by default and requires authentication + CSRF", async () => {
+test("favicon API is enabled when environment variable is omitted, but requires login and CSRF", async () => {
+    await runServer(undefined, async ({ request }) => {
+        assert.equal((await request("/api/favicon-settings")).status, 401);
+        assert.equal((await request("/api/favicon", "POST", { url: "https://www.aftonbladet.se" })).status, 401);
+        const login = await request("/api/login", "POST", { password: "test-strong-password-01234" });
+        const headers = { Cookie: login.headers.get("set-cookie").split(";")[0], "X-CSRF-Token": login.body.csrfToken };
+        assert.equal((await request("/api/favicon-settings", "GET", undefined, headers)).body.enabled, true);
+        // No actual outside request: local URL is denied by URL validation.
+        assert.equal((await request("/api/favicon", "POST", { url: "http://127.0.0.1/" }, { Cookie: headers.Cookie })).status, 403);
+        assert.equal((await request("/api/favicon", "POST", { url: "http://127.0.0.1/" }, headers)).status, 400);
+    });
+});
+
+test("favicon API is disabled with DASHBOARD_FAVICONS_ENABLED=false and requires authentication + CSRF", async () => {
     await runServer(false, async ({ request }) => {
         assert.equal((await request("/api/favicon-settings")).status, 401);
         assert.equal((await request("/api/favicon", "POST", { url: "https://www.aftonbladet.se" })).status, 401);
@@ -109,5 +123,14 @@ test("enabled favicon API refuses LAN/localhost and serves cached local icon aft
         assert.equal(privacy.status, 200);
         assert.equal((await request(`/favicons/${hash}.png`)).status, 401);
         assert.equal((await request(`/favicons/${hash}.png`, "GET", undefined, auth)).status, 200);
+    });
+});
+
+
+test("invalid favicon enable flag fails closed", async () => {
+    await runServer("yes-please", async ({ request }) => {
+        const login = await request("/api/login", "POST", { password: "test-strong-password-01234" });
+        const auth = { Cookie: login.headers.get("set-cookie").split(";")[0] };
+        assert.equal((await request("/api/favicon-settings", "GET", undefined, auth)).body.enabled, false);
     });
 });

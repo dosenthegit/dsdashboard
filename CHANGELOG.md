@@ -1,3 +1,11 @@
+## 4.2.6 — Safe favicon downloads enabled by default (2026-11-29)
+
+- Favicon discovery is enabled when `DASHBOARD_FAVICONS_ENABLED` is omitted; set `DASHBOARD_FAVICONS_ENABLED=false` to disable it entirely.
+- Only the default changes. The 4.2.5 admin-only, CSRF, DNS/SSRF, TLS, redirect, image validation, resource limits and local caching controls are preserved unchanged.
+- Unknown flag values fail closed (disabled). No background crawling or requests from anonymous viewers; favicon discovery remains associated with authenticated editing.
+- The Dockhand test Compose demonstrates the default without setting the flag and includes an opt-out example.
+- Added tests verifying implicit enablement, explicit disablement and invalid-value behavior. No section/card layout, configuration format or new volume changes.
+
 ## 4.2.5 — Safe optional website favicons (2026-11-29)
 
 - Builds strictly on the verified V4.2.4 baseline; no changes to section sizing, card layout, status or bookmark data model.

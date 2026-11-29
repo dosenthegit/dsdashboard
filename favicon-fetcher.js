@@ -145,7 +145,7 @@ async function safeRequest(input, maxBytes, options = {}, redirects = 0) {
             headers: {
                 "Accept": maxBytes === MAX_HTML_BYTES ? "text/html,application/xhtml+xml" : "image/png,image/x-icon,image/vnd.microsoft.icon,image/webp,*/*;q=0.2",
                 "Accept-Encoding": "identity",
-                "User-Agent": "DSdashboard-Favicon/4.2.5",
+                "User-Agent": "DSdashboard-Favicon/4.2.6",
                 "Connection": "close"
             },
             timeout: REQUEST_TIMEOUT_MS,

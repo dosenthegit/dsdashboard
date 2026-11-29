@@ -1,17 +1,17 @@
-# DSdashboard V4.2.5 — safe website favicons
+# DSdashboard V4.2.6 — safe website favicons
 
-**Baseline:** V4.2.4 is unchanged and is the rollback reference. V4.2.5 is additive.
+**Baseline:** V4.2.4 is unchanged and remains the stable reference. V4.2.6 builds on the V4.2.5 protected favicon implementation.
 
-## Enable in a test stack
+## Default: enabled, with explicit opt-out
 
-The server-side fetch feature is **disabled by default**. To explicitly enable it in a trusted installation:
+The server-side feature is **enabled by default** when `DASHBOARD_FAVICONS_ENABLED` is not defined. To disable all website favicon discovery:
 
 ```yaml
 environment:
-  DASHBOARD_FAVICONS_ENABLED: "true"
+  DASHBOARD_FAVICONS_ENABLED: "false"
 ```
 
-The included `compose.test.yaml` enables it for the existing V4.2.5 Dockhand test stack. Keep `DASHBOARD_ADMIN_PASSWORD` configured as before and continue using `/site` and `/data` persistent volumes.
+Remove the override or set it to `"true"` to enable it again. Unexpected values are treated as disabled, not enabled. The included `compose.test.yaml` uses the enabled default and documents the opt-out for the V4.2.6 Dockhand test stack. Keep `DASHBOARD_ADMIN_PASSWORD` configured as before and continue using `/site` and `/data` persistent volumes.
 
 ## User interface
 
@@ -27,7 +27,7 @@ The downloaded icon is stored under `/data/favicon-cache/` as a content-addresse
 ## Network and security policy
 
 1. **Admin-only:** `POST /api/favicon` requires an authenticated session **and** the existing CSRF header; normal visitors cannot trigger downloads. Edit mode is required for the UI.
-2. **Off by default:** no new outbound requests are made until explicitly enabled in Compose.
+2. **On by default, with explicit opt-out:** only authenticated editors can start discovery; normal dashboard viewing does not trigger favicon downloads. Set `DASHBOARD_FAVICONS_ENABLED=false` and recreate to refuse all downloads.
 3. **Public DNS sites only:** no raw IP addresses, private/reserved DNS answers, local domains, Unix sockets or custom ports. All DNS answers must be public. The connection is pinned to the validated DNS result to prevent DNS rebinding between lookup and connection.
 4. **Redirects:** each redirect target is validated and resolved again (maximum two). HTTPS-to-HTTP downgrades are refused. HTTPS certificate verification remains enabled even if health checks elsewhere permit self-signed TLS.
 5. **No URL credentials / path leakage:** only a URL's origin root (`https://example.org/`) is fetched for HTML metadata. Bookmark URL paths, queries and fragments are not sent as part of discovery.
@@ -49,4 +49,4 @@ npm test
 npm run test:browser:offline
 ```
 
-The tests include SSRF cases (localhost, metadata IP, rebinding, redirect-to-private), authentication and CSRF, file format detection, cached image serving and a real Chromium UI test with mocked website responses. The remote website itself is not contacted by these offline tests.
+The tests include default-on / explicit-off configuration and SSRF cases (localhost, metadata IP, rebinding, redirect-to-private), authentication and CSRF, file format detection, cached image serving and a real Chromium UI test with mocked website responses. The remote website itself is not contacted by these offline tests.

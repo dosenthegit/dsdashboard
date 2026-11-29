@@ -1,10 +1,10 @@
-# DSdashboard V4.2.5 - local Dockhand test stack (fluid service-card widths and aligned heights).
+# DSdashboard V4.2.6 - local Dockhand test stack (fluid service-card widths and aligned heights).
 # First build the image on the SAME Docker host Dockhand uses:
-# docker build -t dsdashboard:v4.2.5-test /opt/dsdashboard-v4/dsdashboard-main
+# docker build -t dsdashboard:v4.2.6-test /opt/dsdashboard-v4/dsdashboard-main
 # Reuses the existing V4/V4.1 test volumes; production remains untouched.
 services:
   dsdashboard-v4-test:
-    image: dsdashboard:v4.2.5-test
+    image: dsdashboard:v4.2.6-test
     pull_policy: never
     container_name: dsdashboard-v4-test
     init: true
@@ -20,7 +20,8 @@ services:
       STATUS_INTERVAL: "60"
       STATUS_TIMEOUT: "5"
       STATUS_INSECURE_TLS: "false"
-      DASHBOARD_FAVICONS_ENABLED: "true" # Admin-only; public web domains only; OFF by default.
+      # Favicons are ON by default; uncomment this line to opt out:
+      # DASHBOARD_FAVICONS_ENABLED: "false"
       BACKUP_MAX_FILES: "100"
 
     ports:

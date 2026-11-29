@@ -1,4 +1,4 @@
-# DSdashboard V4.2.5 — optional secure website favicons
+# DSdashboard V4.2.6 — secure website favicons enabled by default
 
 This release is based on our **stable V4.2.4 baseline** and retains its layout, responsive cards, centered editor and bookmark import.
 
@@ -9,16 +9,16 @@ This release is based on our **stable V4.2.4 baseline** and retains its layout, 
 3. Build the new test image **on the Docker host Dockhand uses**:
 
 ```sh
-docker build --no-cache -t dsdashboard:v4.2.5-test /opt/dsdashboard-v4/dsdashboard-main
+docker build --no-cache -t dsdashboard:v4.2.6-test /opt/dsdashboard-v4/dsdashboard-main
 ```
 
-4. Replace the test stack in Dockhand with `compose.dsdashboard-v4.2.5-test.yaml` (or the included `compose.test.yaml`) and choose **Recreate**. Keep your existing `DASHBOARD_ADMIN_PASSWORD`. The Compose file **explicitly enables** `DASHBOARD_FAVICONS_ENABLED: "true"`.
+4. Replace the test stack in Dockhand with `compose.dsdashboard-v4.2.6-test.yaml` (or the included `compose.test.yaml`) and choose **Recreate**. Keep your existing `DASHBOARD_ADMIN_PASSWORD`. The Compose file uses the enabled-by-default behavior. To disable it, uncomment `DASHBOARD_FAVICONS_ENABLED: "false"` in Compose.
 5. Use your existing **port 8081** and volumes `/opt/dsdashboard-v4/test-site:/site` and `/opt/dsdashboard-v4/test-data:/data`. No migration is needed.
 6. In Edit Mode, drag an ordinary public-site bookmark (e.g. Aftonbladet) into a section and look for **Website icon saved locally**. Before clicking Add Bookmark, you can still pick a different icon. In Add Host, enter the same site URL and move focus out of the URL field. For existing hosts, use **Fetch site favicon**.
 7. Verify that the icon remains after a reload/recreate. Also test an internal URL (for example `https://nas.local`): favicon fetching should be rejected and the selected icon unchanged.
 8. Use `Ctrl+Shift+R` if you still see old JavaScript/CSS.
 
-**Security:** The functionality is disabled unless explicitly enabled by environment variable. It downloads **public website raster icons only** using a pinned, validated public DNS resolution. No private/VLAN/metadata IP targets, SVG, custom ports or weak HTTPS certificates are permitted. See `docs/SECURE_FAVICONS.md` for details and limitations.
+**Security:** Favicon fetching is enabled by default but only available to authenticated editors with a valid CSRF token. To switch it off, set `DASHBOARD_FAVICONS_ENABLED=false` and recreate the container. It downloads **public website raster icons only** using a pinned, validated public DNS resolution. No private/VLAN/metadata IP targets, SVG, custom ports or weak HTTPS certificates are permitted. See `docs/SECURE_FAVICONS.md` for details and limitations.
 
 **Backup:** downloaded files live in `/data/favicon-cache` (inside existing `/data` mount). The normal config backup includes icon IDs, but copying the **whole `/data` directory** is required to move actual favicon images to another host.
 
@@ -33,6 +33,11 @@ npm run test:browser:offline
 ```
 
 ---
+
+## 4.2.6 — Safe favicon discovery enabled by default (2026-11-29)
+
+- Enabled when `DASHBOARD_FAVICONS_ENABLED` is omitted; explicit `false` disables it. Existing download restrictions remain intact.
+- New tests cover default-on, opt-out and fail-closed invalid settings.
 
 ## 4.2.5 — Safe optional website favicons (2026-11-29)
 
