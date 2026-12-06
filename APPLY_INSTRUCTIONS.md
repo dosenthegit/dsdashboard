@@ -1,6 +1,6 @@
-# DSdashboard V4.2.9 - complete Git source release (25–150% layout scale, independent 80–180% font size slider and complete Hide status)
+# DSdashboard V4.2.11 – Complete Git source release (independent hostname and status/info typography)
 
-This package contains the complete application source, workflow files, tests, current-version README and both documentation images. It does NOT include a personal runtime dashboard configuration or operational monitoring data.
+This package contains the complete application source, workflows, tests, current-version README and both documentation images. V4.2.11 adds a dedicated Hostname font size slider next to the existing Layout scale and Status/info font size sliders while retaining V4.2.10 search engine selection. It does NOT include a personal runtime dashboard configuration or operational monitoring data.
 
 ## Commit to the public source repository
 
@@ -26,7 +26,7 @@ This package contains the complete application source, workflow files, tests, cu
 5. Commit and push only when the staged diff does not contain secrets or personal service URLs:
 
    ```bash
-   git commit -m "Release DSdashboard v4.2.9 - font size slider"
+   git commit -m "Release DSdashboard v4.2.11 - Independent hostname and status fonts"
    git push origin main
    ```
 
@@ -37,7 +37,7 @@ This package contains the complete application source, workflow files, tests, cu
 If you use Dockhand on the same host as the local image build, `compose.test.yaml` reuses the established test site/data volumes and port 8081. Build on that Docker host with:
 
 ```bash
-docker build -t dsdashboard:v4.2.9-test .
+docker build -t dsdashboard:v4.2.11-test .
 ```
 
 Then use `compose.test.yaml` and recreate the test stack. Your production volumes are not part of this source package.

@@ -100,6 +100,13 @@ async function main() {
             console.error("Browser exceptions:", cdp.exceptions);
             throw e;
         }
+        assert.equal(await cdp.eval(`document.querySelector('footer')`),null);
+        assert.match(await cdp.eval(`document.querySelector('#updatedAt').textContent`),/^Last check: /);
+        await cdp.eval(`document.querySelector('#searchEngineButton').click()`);
+        assert.equal(await cdp.eval(`document.querySelectorAll('#searchEngineMenu button').length`),8);
+        await cdp.eval(`document.querySelector('#searchEngineMenu [data-engine="duckduckgo"]').click()`);
+        assert.equal(await cdp.eval(`document.querySelector('#webSearchForm').action`),'https://duckduckgo.com/');
+        assert.equal(await cdp.eval(`localStorage.getItem('dashboard-search-engine')`),'duckduckgo');
         console.log("✓ Initial dashboard renders 3 services");
         await cdp.eval(`(() => { const el = document.querySelector('#serviceSearch'); el.value = 'Proxmox'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         assert.equal(await cdp.eval(`document.querySelectorAll('.service-card').length`), 1);
@@ -111,10 +118,15 @@ async function main() {
         await cdp.eval(`document.querySelector('#layoutScale').value='85'; document.querySelector('#layoutScale').dispatchEvent(new Event('input', { bubbles: true }))`);
         assert.equal(await cdp.eval(`document.querySelector('#layoutScaleValue').textContent`), '85%');
         assert.equal(await cdp.eval(`localStorage.getItem('dashboard-layout-scale')`), '85');
+        assert.equal(await cdp.eval(`document.querySelector('#hostnameFontSize').value`), '130');
         assert.equal(await cdp.eval(`document.querySelector('#cardFontSize').value`), '130');
+        await cdp.eval(`document.querySelector('#hostnameFontSize').value='170'; document.querySelector('#hostnameFontSize').dispatchEvent(new Event('input', { bubbles: true }))`);
+        assert.equal(await cdp.eval(`document.querySelector('#hostnameFontSizeValue').textContent`), '170%');
+        assert.equal(await cdp.eval(`localStorage.getItem('dashboard-hostname-font-size')`), '170');
         await cdp.eval(`document.querySelector('#cardFontSize').value='150'; document.querySelector('#cardFontSize').dispatchEvent(new Event('input', { bubbles: true }))`);
         assert.equal(await cdp.eval(`document.querySelector('#cardFontSizeValue').textContent`), '150%');
         assert.equal(await cdp.eval(`localStorage.getItem('dashboard-card-font-size')`), '150');
+        assert.equal(await cdp.eval(`document.querySelector('#hostnameFontSize').value`), '170', 'status/info must not change hostname');
         await cdp.eval(`document.querySelector('.service-card-actions button[title="Health history"]').click()`);
         assert.equal(await cdp.eval(`document.querySelector('.history-modal')?.textContent.includes('24h:')`), true);
         await cdp.eval(`document.querySelector('.history-modal button').click()`);
@@ -132,9 +144,14 @@ async function main() {
         assert.equal(session, "tcp");
         await cdp.call("Page.reload", { ignoreCache: true });
         await waitUntil(async () => cdp.eval(`document.querySelector('#servicesCount')?.textContent === '3' && document.querySelectorAll('.service-card').length === 3`), "reload after saved edit");
-        assert.equal(await cdp.eval(`document.querySelector('#cardFontSize').value`), '150', 'font size persists after reload');
+        assert.equal(await cdp.eval(`document.querySelector('#cardFontSize').value`), '150', 'status/info size persists after reload');
         assert.equal(await cdp.eval(`document.querySelector('#cardFontSizeValue').textContent`), '150%');
-        console.log("✓ Login, edit form, icons, font-size persistence, save and reload");
+        assert.equal(await cdp.eval(`document.querySelector('#hostnameFontSize').value`), '170', 'hostname size persists independently after reload');
+        assert.equal(await cdp.eval(`document.querySelector('#hostnameFontSizeValue').textContent`), '170%');
+        assert.equal(await cdp.eval(`document.querySelector('#webSearchForm').action`),'https://duckduckgo.com/',
+            'selected search engine must persist across reloads');
+        assert.equal(await cdp.eval(`document.querySelector('#searchEngineMenu [aria-checked="true"]').dataset.engine`),'duckduckgo');
+        console.log("✓ Login, edit form, icons, independent font-size persistence, save and reload");
         await cdp.eval(`document.querySelector('#editModeButton').click()`);
         await waitUntil(async () => cdp.eval(`document.body.classList.contains('edit-mode')`), "edit mode after reload");
         await cdp.eval(String.raw`(() => {

@@ -9,7 +9,23 @@
     const LAYOUT_SCALE_MAX = 150;
     const CARD_FONT_MIN = 80;
     const CARD_FONT_MAX = 180;
-    const CARD_FONT_DEFAULT = 130; // More readable service titles, descriptions, metrics and status by default.
+    const CARD_FONT_DEFAULT = 130; // Initial sizes preserve the current V4.2.10 card typography.
+    // Whitelisted HTTPS endpoints only: never accept a user-supplied URL as a search destination.
+    // Search engine selection changes the client-side form action, not the dashboard backend.
+    const SEARCH_ENGINES = Object.freeze([
+        { id: "google", name: "Google", url: "https://www.google.com/search", param: "q", mark: "G" },
+        { id: "bing", name: "Bing", url: "https://www.bing.com/search", param: "q", mark: "b" },
+        { id: "duckduckgo", name: "DuckDuckGo", url: "https://duckduckgo.com/", param: "q", mark: "D" },
+        { id: "yahoo", name: "Yahoo", url: "https://search.yahoo.com/search", param: "p", mark: "Y" },
+        { id: "brave", name: "Brave Search", url: "https://search.brave.com/search", param: "q", mark: "B" },
+        { id: "ecosia", name: "Ecosia", url: "https://www.ecosia.org/search", param: "q", mark: "E" },
+        { id: "startpage", name: "Startpage", url: "https://www.startpage.com/sp/search", param: "query", mark: "S" },
+        { id: "qwant", name: "Qwant", url: "https://www.qwant.com/", param: "q", mark: "Q" }
+    ]);
+    function normalizeSearchEngine(value) {
+        return SEARCH_ENGINES.some(engine => engine.id === value) ? value : "google";
+    }
+
 
     function normalizeCardFontSize(value) {
         if (value === null || value === undefined || value === "") return CARD_FONT_DEFAULT;
@@ -17,6 +33,14 @@
         return Number.isFinite(parsed)
             ? Math.min(CARD_FONT_MAX, Math.max(CARD_FONT_MIN, Math.round(parsed)))
             : CARD_FONT_DEFAULT;
+    }
+
+    function savedHostnameFontSize() {
+        const selected = localStorage.getItem("dashboard-hostname-font-size");
+        if (selected !== null) return normalizeCardFontSize(selected);
+        // The previous Font size slider affected the hostname too: keep its
+        // current size until the user chooses a distinct hostname preference.
+        return normalizeCardFontSize(localStorage.getItem("dashboard-card-font-size"));
     }
 
     function normalizeLayoutScale(value) {
@@ -317,8 +341,10 @@
         privateView: false,
         locked: false,
         search: "",
+        searchEngine: normalizeSearchEngine(localStorage.getItem("dashboard-search-engine")),
         filter: "all",
         layoutScale: savedLayoutScale(),
+        hostnameFontSize: savedHostnameFontSize(),
         cardFontSize: normalizeCardFontSize(localStorage.getItem("dashboard-card-font-size")),
         hideStatus: localStorage.getItem("dashboard-hide-status") === "true",
         favorites: new Set(readStoredArray("dashboard-favorites")),
@@ -349,6 +375,7 @@
     async function init() {
         bindElements();
         bindGlobalEvents();
+        applySearchEngine();
         applyTheme();
         applyViewPreferences();
         try {
@@ -393,6 +420,11 @@
         state.layoutScale = normalizeLayoutScale(state.layoutScale);
         document.body.style.setProperty("--layout-scale", String(state.layoutScale / 100));
         document.body.classList.toggle("ultra-compact-layout", state.layoutScale < 50);
+        state.hostnameFontSize = normalizeCardFontSize(state.hostnameFontSize);
+        document.body.style.setProperty("--hostname-font-scale", String(state.hostnameFontSize / 100));
+        elements.hostnameFontSize.value = String(state.hostnameFontSize);
+        elements.hostnameFontSizeValue.textContent = `${state.hostnameFontSize}%`;
+        elements.hostnameFontSize.setAttribute("aria-valuetext", `${state.hostnameFontSize} percent`);
         state.cardFontSize = normalizeCardFontSize(state.cardFontSize);
         document.body.style.setProperty("--card-font-scale", String(state.cardFontSize / 100));
         elements.cardFontSize.value = String(state.cardFontSize);
@@ -416,6 +448,12 @@
         elements.editorToolbar = document.getElementById("editorToolbar");
         elements.editModeNotice = document.getElementById("editModeNotice");
         elements.editModeButton = document.getElementById("editModeButton");
+        elements.webSearchForm = document.getElementById("webSearchForm");
+        elements.webSearchInput = document.getElementById("searchInput");
+        elements.searchEngineButton = document.getElementById("searchEngineButton");
+        elements.searchEngineIcon = document.getElementById("searchEngineIcon");
+        elements.searchEngineMenu = document.getElementById("searchEngineMenu");
+        elements.searchEngineHint = document.getElementById("searchEngineHint");
         elements.toolbarExitButton = document.getElementById("toolbarExitButton");
         elements.servicesCount = document.getElementById("servicesCount");
         elements.onlineCount = document.getElementById("onlineCount");
@@ -432,10 +470,13 @@
         elements.favoritesFilter = document.getElementById("favoritesFilter");
         elements.layoutScale = document.getElementById("layoutScale");
         elements.layoutScaleValue = document.getElementById("layoutScaleValue");
+        elements.hostnameFontSize = document.getElementById("hostnameFontSize");
+        elements.hostnameFontSizeValue = document.getElementById("hostnameFontSizeValue");
         elements.cardFontSize = document.getElementById("cardFontSize");
         elements.cardFontSizeValue = document.getElementById("cardFontSizeValue");
         elements.hideStatus = document.getElementById("hideServiceStatus");
         elements.summaryNote = document.getElementById("summaryNote");
+        elements.summaryText = document.getElementById("summaryText");
         elements.statsGrid = document.getElementById("statsGrid");
         elements.controls = document.getElementById("dashboardControls");
     }
@@ -462,6 +503,108 @@
         });
     }
 
+    function closeSearchEngineMenu(restoreFocus = false) {
+        elements.searchEngineMenu.classList.add("hidden");
+        elements.searchEngineButton.setAttribute("aria-expanded", "false");
+        if (restoreFocus) elements.searchEngineButton.focus();
+    }
+
+    function applySearchEngine() {
+        const engine = SEARCH_ENGINES.find(option => option.id === state.searchEngine) || SEARCH_ENGINES[0];
+        // Both the destination and the query parameter come from trusted constants.
+        elements.webSearchForm.action = engine.url;
+        elements.webSearchInput.name = engine.param;
+        elements.webSearchInput.placeholder = `Search with ${engine.name}...`;
+        elements.searchEngineButton.setAttribute("aria-label", `Change search engine (${engine.name})`);
+        elements.searchEngineButton.title = `Search engine: ${engine.name} (click to change)`;
+        elements.searchEngineIcon.textContent = engine.mark;
+        elements.searchEngineIcon.className = `search-engine-icon engine-${engine.id}`;
+        for (const option of elements.searchEngineMenu.querySelectorAll("[data-engine]")) {
+            option.setAttribute("aria-checked", String(option.dataset.engine === engine.id));
+        }
+    }
+
+    function setSearchEngine(id) {
+        state.searchEngine = normalizeSearchEngine(id);
+        localStorage.setItem("dashboard-search-engine", state.searchEngine);
+        applySearchEngine();
+        closeSearchEngineMenu();
+        elements.webSearchInput.focus();
+    }
+
+    function openSearchEngineMenu() {
+        elements.searchEngineMenu.classList.remove("hidden");
+        elements.searchEngineButton.setAttribute("aria-expanded", "true");
+        const selected = elements.searchEngineMenu.querySelector('[aria-checked="true"]');
+        (selected || elements.searchEngineMenu.querySelector("button"))?.focus();
+    }
+
+    function bindSearchEngineEvents() {
+        for (const engine of SEARCH_ENGINES) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "search-engine-option";
+            button.dataset.engine = engine.id;
+            button.setAttribute("role", "menuitemradio");
+            button.setAttribute("aria-checked", String(engine.id === state.searchEngine));
+            const icon = document.createElement("span");
+            icon.className = `search-engine-icon engine-${engine.id}`;
+            icon.setAttribute("aria-hidden", "true");
+            icon.textContent = engine.mark;
+            const label = document.createElement("span");
+            label.textContent = engine.name;
+            const check = document.createElement("span");
+            check.className = "search-engine-selected";
+            check.setAttribute("aria-hidden", "true");
+            check.textContent = "✓";
+            button.append(icon, label, check);
+            button.addEventListener("click", () => setSearchEngine(engine.id));
+            elements.searchEngineMenu.append(button);
+        }
+        elements.searchEngineButton.addEventListener("click", () => {
+            if (elements.searchEngineMenu.classList.contains("hidden")) openSearchEngineMenu();
+            else closeSearchEngineMenu(true);
+        });
+        elements.searchEngineButton.addEventListener("keydown", event => {
+            if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+                event.preventDefault();
+                openSearchEngineMenu();
+            }
+        });
+        elements.searchEngineMenu.addEventListener("keydown", event => {
+            const buttons = [...elements.searchEngineMenu.querySelectorAll("button")];
+            let index = buttons.indexOf(document.activeElement);
+            if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+                event.preventDefault();
+                if (event.key === "Home") index = 0;
+                else if (event.key === "End") index = buttons.length - 1;
+                else index = (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+                buttons[index]?.focus();
+            }
+            if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                closeSearchEngineMenu(true);
+            } else if (event.key === "Tab") {
+                // Let the browser move focus while ensuring the popup closes.
+                closeSearchEngineMenu();
+            }
+        });
+        document.addEventListener("pointerdown", event => {
+            if (!elements.searchEngineMenu.classList.contains("hidden") &&
+                !elements.searchEngineMenu.contains(event.target) &&
+                !elements.searchEngineButton.contains(event.target)) closeSearchEngineMenu();
+        });
+        document.addEventListener("focusin", event => {
+            if (!elements.searchEngineMenu.classList.contains("hidden") &&
+                !elements.searchEngineMenu.contains(event.target) &&
+                !elements.searchEngineButton.contains(event.target)) closeSearchEngineMenu();
+        });
+        elements.webSearchForm.addEventListener("submit", event => {
+            if (!elements.webSearchInput.value.trim()) event.preventDefault();
+        });
+    }
+
     function bindGlobalEvents() {
         window.addEventListener("resize", syncViewportSectionWidths);
         window.addEventListener("orientationchange", syncViewportSectionWidths);
@@ -478,6 +621,7 @@
             dashboardObserver.observe(elements.dashboard);
         }
         if (document.fonts?.ready) void document.fonts.ready.then(alignSectionRows);
+        bindSearchEngineEvents();
         elements.editModeButton.addEventListener("click", handleEditModeButton);
         elements.toolbarExitButton.addEventListener("click", exitEditMode);
         elements.editSidebarToggle.addEventListener("click", () => setSidebarOpen(true));
@@ -499,10 +643,21 @@
             applyViewPreferences();
             alignSectionRows();
         });
-        // This is a separate, per-browser typography preference. It changes
-        // only service-card copy (title, description, metrics and status),
-        // never the saved section percentages or the icon/layout scale.
+        // Hostname and status/info typography are separate local preferences.
+        // The initial hostname value inherits the old unified font slider for
+        // visual compatibility but changing either slider cannot change the other.
+        elements.hostnameFontSize.addEventListener("input", () => {
+            state.hostnameFontSize = normalizeCardFontSize(elements.hostnameFontSize.value);
+            localStorage.setItem("dashboard-hostname-font-size", String(state.hostnameFontSize));
+            applyViewPreferences();
+            alignSectionRows();
+        });
         elements.cardFontSize.addEventListener("input", () => {
+            // Snapshot the initial legacy hostname size before info changes,
+            // so that refreshing the page also keeps both settings independent.
+            if (localStorage.getItem("dashboard-hostname-font-size") === null) {
+                localStorage.setItem("dashboard-hostname-font-size", String(state.hostnameFontSize));
+            }
             state.cardFontSize = normalizeCardFontSize(elements.cardFontSize.value);
             localStorage.setItem("dashboard-card-font-size", String(state.cardFontSize));
             applyViewPreferences();
@@ -681,6 +836,8 @@
         elements.statsGrid.classList.toggle("hidden", state.locked);
         elements.controls.classList.toggle("hidden", state.locked);
         elements.summaryNote.classList.toggle("hidden", state.locked);
+        elements.searchEngineHint.classList.toggle("hidden", !state.editMode || state.locked);
+        closeSearchEngineMenu();
         if (state.locked) {
             elements.modalOverlay.classList.add("hidden");
             elements.modal.replaceChildren();
@@ -697,7 +854,6 @@
             box.appendChild(document.createElement("br"));
             box.appendChild(createButton("🔓 Sign in", "button button-primary", () => openLoginModal(false)));
             elements.dashboard.append(box);
-            elements.updatedAt.textContent = "Private dashboard";
             return;
         }
         elements.editorToolbar.classList.toggle("hidden", !state.editMode);
@@ -713,7 +869,6 @@
 
         renderStats();
         renderDashboard();
-        renderFooter();
 
         if (state.editMode) {
             renderSidebar();
@@ -727,7 +882,6 @@
     function renderDashboardOnly() {
         renderStats();
         if (!state.resizing) renderDashboard();
-        renderFooter();
         // Do not rebuild edit panels every 30 seconds: this would discard unsaved form input.
     }
 
@@ -769,13 +923,10 @@
         elements.onlineCount.textContent = stats.online;
         elements.offlineCount.textContent = stats.offline;
         elements.uptimePercent.textContent = stats.uptime;
-        elements.summaryNote.textContent = `Warning: ${stats.warning} · Unknown: ${stats.unknown} · Maintenance: ${stats.maintenance} · Uptime: last 24h of recorded checks`;
-    }
-
-    function renderFooter() {
+        elements.summaryText.textContent = `Warning: ${stats.warning} · Unknown: ${stats.unknown} · Maintenance: ${stats.maintenance} · Uptime: last 24h of recorded checks`;
         const checkedAt = state.status._meta?.checkedAt;
         elements.updatedAt.textContent = checkedAt && !isNaN(Date.parse(checkedAt))
-            ? `Last check: ${new Date(checkedAt).toLocaleString()}` : "Waiting for first status check";
+            ? `Last check: ${new Date(checkedAt).toLocaleString()}` : "Last check: Waiting for first check";
     }
 
     function favoriteButton(item) {

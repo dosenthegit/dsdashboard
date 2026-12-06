@@ -1,5 +1,23 @@
 # Changelog
 
+## V4.2.11 – Independent hostname and status/info font sizes
+
+- Add a dedicated **Hostname font size** slider (80–180%) to control only service-card names, independent of status/info typography and layout scale.
+- Rename the existing Font size slider to **Status/info font size** (80–180%); it adjusts descriptions, response times, TLS expiry, uptime and status labels without changing hostnames.
+- Keep **Layout scale** (25–150%) separate for card geometry, icons and spacing. All three controls update immediately and realign card rows.
+- Preserve existing font preferences: the old `dashboard-card-font-size` value remains the status/info value and seeds the new hostname preference, which is independently stored under `dashboard-hostname-font-size` when needed.
+- Preserve dashboard configuration, responsive section layout, search engine selector, favicon safeguards, Hide status, security controls, README images and Docker volumes.
+- Extend Chromium regressions to verify that each slider changes only its intended elements, including combinations on mobile/desktop/ultrawide screens.
+
+## V4.2.10 – Search Engine Selector & Summary Layout
+
+- Select Google, Bing, DuckDuckGo, Yahoo, Brave Search, Ecosia, Startpage or Qwant by clicking the top search logo, without entering Edit Mode.
+- Search engine changes immediately and persists as a local browser preference; the query remains in the field when changing providers, and searches open in a new tab.
+- A small search-engine tip is visible only in Edit Mode; the menu supports keyboard navigation and stays within the dashboard frontend.
+- Move Last check into the Warning / Unknown / Maintenance summary line and remove the bottom Dashboard footer.
+- Preserve all V4.2.9 baseline features, layout/typography preferences, secure favicon handling, health monitoring and backup functionality.
+
+
 ## 4.2.9 – Independent card font size slider
 
 - Add a dedicated **Font size** slider (80–180%, default 130%) beside Layout scale.

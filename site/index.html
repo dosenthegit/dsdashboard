@@ -16,10 +16,17 @@
         </div>
 
         <div class="hero-center">
-            <form class="google-search" action="https://www.google.com/search" method="GET" target="_blank" rel="noopener">
-                <span aria-hidden="true" class="google-icon">G</span>
-                <input id="searchInput" type="text" name="q" placeholder="Search with Google..." autocomplete="off">
-            </form>
+            <div class="web-search-container">
+                <form id="webSearchForm" class="google-search" action="https://www.google.com/search" method="GET" target="_blank" rel="noopener noreferrer" role="search">
+                    <button id="searchEngineButton" class="search-engine-button" type="button" title="Change search engine" aria-label="Change search engine (Google)" aria-haspopup="menu" aria-controls="searchEngineMenu" aria-expanded="false">
+                        <span id="searchEngineIcon" class="search-engine-icon engine-google" aria-hidden="true">G</span>
+                        <span class="search-engine-chevron" aria-hidden="true">⌄</span>
+                    </button>
+                    <input id="searchInput" type="search" name="q" placeholder="Search with Google..." autocomplete="off" aria-label="Web search">
+                </form>
+                <div id="searchEngineMenu" class="search-engine-menu hidden" role="menu" aria-label="Choose search engine"></div>
+                <div id="searchEngineHint" class="search-engine-hint hidden">Tip: Click the search logo to switch engine</div>
+            </div>
         </div>
 
         <div class="hero-right">
@@ -64,7 +71,10 @@
         </article>
     </section>
 
-    <div id="summaryNote" class="summary-note" aria-live="polite"></div>
+    <div id="summaryNote" class="summary-note" aria-live="polite">
+        <span id="summaryText"></span>
+        <span id="updatedAt" class="summary-updated"></span>
+    </div>
 
     <section id="dashboardControls" class="dashboard-controls" aria-label="Dashboard filters and layout">
         <label class="search-field" for="serviceSearch"><span aria-hidden="true">⌕</span>
@@ -85,9 +95,15 @@
                 <output id="layoutScaleValue" for="layoutScale">100%</output>
             </span>
         </label>
-        <label class="control-label layout-scale-control font-size-control" for="cardFontSize">Font size
+        <label class="control-label layout-scale-control font-size-control" for="hostnameFontSize">Hostname font size
             <span class="layout-scale-field">
-                <input id="cardFontSize" type="range" min="80" max="180" step="1" value="130" aria-label="Card font size" aria-valuetext="130 percent">
+                <input id="hostnameFontSize" type="range" min="80" max="180" step="1" value="130" aria-label="Hostname font size" aria-valuetext="130 percent">
+                <output id="hostnameFontSizeValue" for="hostnameFontSize">130%</output>
+            </span>
+        </label>
+        <label class="control-label layout-scale-control font-size-control" for="cardFontSize">Status/info font size
+            <span class="layout-scale-field">
+                <input id="cardFontSize" type="range" min="80" max="180" step="1" value="130" aria-label="Status and info font size" aria-valuetext="130 percent">
                 <output id="cardFontSizeValue" for="cardFontSize">130%</output>
             </span>
         </label>
@@ -125,11 +141,6 @@
     </div>
 
     <section id="editPanels" class="edit-panels hidden" aria-label="Edit mode tools"></section>
-
-    <footer class="footer">
-        <div>Dashboard</div>
-        <div id="updatedAt">Loading...</div>
-    </footer>
 
     <div id="modalOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
         <div id="modal" class="modal"></div>

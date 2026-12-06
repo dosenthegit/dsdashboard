@@ -103,25 +103,119 @@ body.light-theme .background-glow {
     letter-spacing: -0.04em;
 }
 
-.google-search {
+.web-search-container {
     width: min(760px, 100%);
     margin: 0 auto;
     position: relative;
+    min-width: 0;
+    z-index: 30;
 }
 
-.google-icon {
+.google-search {
+    width: 100%;
+    margin: 0;
+    position: relative;
+}
+
+.search-engine-button {
     position: absolute;
-    left: 20px;
+    left: 9px;
     top: 50%;
     transform: translateY(-50%);
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    display: grid;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    width: 49px;
+    height: 40px;
+    padding: 0;
+    color: var(--muted-strong);
+    background: transparent;
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+    z-index: 2;
+}
+.search-engine-button:hover,
+.search-engine-button:focus-visible {
+    background: var(--panel-strong);
+    outline: none;
+}
+.search-engine-button:focus-visible { box-shadow: 0 0 0 2px var(--blue); }
+.search-engine-chevron { font-size: 15px; color: var(--muted); line-height: 1; }
+.search-engine-icon {
+    display: inline-grid;
+    flex: 0 0 auto;
     place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.07);
+    color: var(--text);
+    font-size: 17px;
     font-weight: 800;
+    line-height: 1;
+}
+.search-engine-icon.engine-google {
     color: #4285f4;
-    background: rgba(255, 255, 255, 0.08);
+    background: conic-gradient(#4285f4 0 80deg, #34a853 80deg 162deg, #fbbc05 162deg 220deg, #ea4335 220deg 280deg, #4285f4 280deg);
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+.engine-bing { color: #16b6ae; }
+.engine-duckduckgo { color: #fb923c; }
+.engine-yahoo { color: #bd76ff; }
+.engine-brave { color: #fb7139; }
+.engine-ecosia { color: #70cf7d; }
+.engine-startpage { color: #6bc1de; }
+.engine-qwant { color: #ed6ca6; }
+.search-engine-menu {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 8px);
+    z-index: 90;
+    width: min(340px, 100%);
+    max-height: min(430px, 70dvh);
+    overflow-y: auto;
+    padding: 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    background: #141a2d;
+    box-shadow: var(--shadow);
+}
+body.light-theme .search-engine-menu { background: #ffffff; }
+.search-engine-option {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    color: var(--text);
+    background: transparent;
+    cursor: pointer;
+    text-align: left;
+    font-size: 14px;
+}
+.search-engine-option:hover,
+.search-engine-option:focus-visible,
+.search-engine-option[aria-checked="true"] {
+    background: var(--panel-strong);
+    border-color: var(--border);
+    outline: none;
+}
+.search-engine-selected { margin-left: auto; color: var(--green); opacity: 0; }
+.search-engine-option[aria-checked="true"] .search-engine-selected { opacity: 1; }
+.search-engine-hint {
+    position: absolute;
+    right: 12px;
+    top: calc(100% + 4px);
+    font-size: 11px;
+    color: var(--muted);
+    pointer-events: none;
+    white-space: nowrap;
 }
 
 .google-search input {
@@ -1119,15 +1213,6 @@ textarea {
     text-align: center;
 }
 
-.footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 20px 28px 34px;
-    color: var(--muted);
-    font-size: 13px;
-}
-
 /* The editor stays centered at all viewport sizes. */
 @media (max-width: 760px) {
     .edit-sidebar { width: calc(100vw - 20px); max-height: 92dvh; }
@@ -1170,7 +1255,6 @@ textarea {
     .stats-grid,
     .app-layout,
     .edit-panels,
-    .footer,
     .editor-toolbar,
     .edit-mode-notice {
         padding-left: 16px;
@@ -1243,7 +1327,16 @@ textarea {
 .icon-custom-row button { flex: 0 0 auto; }
 
 /* Version 4: browse, status clarity, health history and responsive layout. */
-.summary-note { padding: 0 28px 12px; color: var(--muted); font-size: 12px; }
+.summary-note {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+    align-items: center;
+    padding: 0 28px 12px;
+    color: var(--muted);
+    font-size: 12px;
+}
+.summary-updated { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dashboard-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; padding: 0 28px 18px; }
 .dashboard-controls .search-field { flex: 1 1 260px; position: relative; }
 .search-field span { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 24px; }
@@ -1251,7 +1344,7 @@ textarea {
 .search-field input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(96,165,250,.14); }
 .control-label { min-width: 125px; display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
 .control-label .form-select { min-height: 42px; padding: 9px 12px; }
-/* Independent layout and card font size sliders: responsive, keyboard-accessible. */
+/* Independent layout, hostname and status/info sliders; all keyboard-accessible. */
 .layout-scale-control { flex: 0 1 210px; min-width: 185px; }
 .layout-scale-field {
     display: flex; align-items: center; gap: 11px;
@@ -1508,18 +1601,17 @@ body { --service-icon-slot: 42px; --service-emoji-size: 40px; }
 .edit-mode-notice { margin: 0 var(--responsive-page-gutter) 18px; }
 .app-layout { padding: 0 var(--responsive-page-gutter); }
 .edit-panels { padding: 0 var(--responsive-page-gutter) 36px; }
-.footer { padding: 20px var(--responsive-page-gutter) 34px; }
 #dashboard.dashboard { gap: var(--responsive-section-gap); }
 .dashboard-section { padding: var(--responsive-section-padding); }
 .section-header { gap: clamp(10px, 0.8vw, 18px); }
 .section-title { font-size: clamp(18px, calc(12px + 0.4vw), 27px); }
 
-/* Layout and font scaling are independent per-browser preferences:
+/* Three independent per-browser preferences:
    layout 25-150% controls card dimensions, icon slots and spacing;
-   font 80-180% controls title, description, metrics and status typography.
-   At the default 130% font setting, these values are more readable than before.
+   hostname font 80-180% controls card titles only;
+   status/info font 80-180% controls descriptions, metrics and status.
    Grid auto-fit still expands sparse rows to the full section width. */
-body { --layout-scale: 1; --card-font-scale: 1.3; }
+body { --layout-scale: 1; --hostname-font-scale: 1.3; --card-font-scale: 1.3; }
 .services-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, max(160px, calc(var(--responsive-card-min) * var(--layout-scale)))), 1fr));
     gap: clamp(8px, calc(var(--responsive-card-gap) * var(--layout-scale)), 33px);
@@ -1533,7 +1625,7 @@ body { --layout-scale: 1; --card-font-scale: 1.3; }
 }
 .card-icon { margin-bottom: clamp(4px, calc(14px * var(--layout-scale)), 22px); }
 .card-title {
-    font-size: clamp(11px, calc(var(--responsive-card-title) * var(--card-font-scale)), 42px);
+    font-size: clamp(11px, calc(var(--responsive-card-title) * var(--hostname-font-scale)), 42px);
     overflow-wrap: anywhere;
 }
 .card-description {
@@ -1635,7 +1727,7 @@ body.ultra-compact-layout.edit-mode .service-card {
     .hero-left { grid-area: heading; text-align: left; justify-content: flex-start; }
     .hero-center { grid-area: search; min-width: 0; }
     .hero-right { grid-area: tools; justify-content: flex-end; }
-    .google-search { width: 100%; }
+    .web-search-container { width: 100%; }
     .stats-grid { gap: 12px; }
 }
 
@@ -1658,7 +1750,9 @@ body.ultra-compact-layout.edit-mode .service-card {
     .dashboard-controls { gap: 9px; }
     .dashboard-controls .search-field { flex-basis: 100%; }
     .control-label { flex: 1 1 120px; min-width: 0; }
-    .layout-scale-control { flex: 1 1 190px; max-width: none; }
+    /* Give all three sliders the same usable drag width on phones. */
+    .layout-scale-control { flex: 1 1 100%; max-width: none; }
+    .dashboard-controls .view-checkbox { flex: 0 0 100%; padding: 4px 0 8px; }
     .dashboard-section { min-width: 0; min-inline-size: 0; }
     #dashboard > .dashboard-section { flex-basis: 100% !important; }
     .services-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1670,14 +1764,13 @@ body.ultra-compact-layout.edit-mode .service-card {
     .service-card-shell .service-card {
         padding-right: max(67px, calc(90px * var(--layout-scale)));
     }
-    .card-title { font-size: clamp(11px, calc(clamp(16px, 4vw, 19px) * var(--card-font-scale)), 38px); }
+    .card-title { font-size: clamp(11px, calc(clamp(16px, 4vw, 19px) * var(--hostname-font-scale)), 38px); }
     .service-metrics { font-size: clamp(11px, calc(13px * var(--card-font-scale)), 34px); }
     .section-title { font-size: clamp(18px, 4.5vw, 21px); }
     .edit-sidebar { width: calc(100vw - 24px); max-height: 92dvh; }
     .modal-overlay { padding: 10px; }
     .modal { max-height: calc(100dvh - 20px); padding: 18px; }
     .modal-grid, .form-grid { grid-template-columns: minmax(0, 1fr); }
-    .footer { flex-wrap: wrap; gap: 8px; }
     .functions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 420px) {
@@ -1686,6 +1779,8 @@ body.ultra-compact-layout.edit-mode .service-card {
     .stats-grid { gap: 8px; }
     .stat-card { padding: 10px; }
     .summary-note { line-height: 1.4; }
+    .summary-updated { margin-left: 0; }
+    .search-engine-hint { font-size: 10px; }
     .dashboard-controls .button { flex: 1 1 auto; }
     .section-actions { gap: 7px; }
     .editor-dialog-tabs button { flex-basis: 100px; }

@@ -82,10 +82,101 @@ async function main() {
         await cdp.call("Runtime.evaluate", { expression: appScript, awaitPromise: false });
         await cdp.eval(`document.dispatchEvent(new Event('DOMContentLoaded'))`);
         await waitUntil(async () => cdp.eval(`document.querySelector('#servicesCount')?.textContent === '2' && document.querySelectorAll('.service-card').length === 2`), "offline initial rendering");
+        // Search engine selection: eight safe, fixed providers; immediate form
+        // destination and query-name updates, keyboard support and local persistence.
+        const searchInitial = await cdp.eval(`(() => ({
+            action:document.querySelector('#webSearchForm').action,
+            param:document.querySelector('#searchInput').name,
+            provider:document.querySelector('#searchEngineButton').getAttribute('aria-label'),
+            options:document.querySelectorAll('#searchEngineMenu [data-engine]').length,
+            tip:document.querySelector('#searchEngineHint').classList.contains('hidden'),
+            footer:document.querySelector('footer'),
+            lastCheck:document.querySelector('#updatedAt')?.textContent,
+            summary:document.querySelector('#summaryText')?.textContent,
+            summaryParent:document.querySelector('#updatedAt')?.parentElement.id
+        }))()`);
+        assert.equal(searchInitial.action, 'https://www.google.com/search');
+        assert.equal(searchInitial.param, 'q');
+        assert.match(searchInitial.provider, /Google/);
+        assert.equal(searchInitial.options, 8);
+        assert.equal(searchInitial.tip, true, 'search switch hint is edit-mode only');
+        assert.equal(searchInitial.footer, null, 'the old Dashboard footer must be removed');
+        assert.equal(searchInitial.summaryParent, 'summaryNote');
+        assert.match(searchInitial.lastCheck, /^Last check: /);
+        assert.match(searchInitial.summary, /Warning:.*Unknown:.*Maintenance:.*Uptime:/);
+        const expectedEngines = [
+            ['google','Google','https://www.google.com/search','q'],
+            ['bing','Bing','https://www.bing.com/search','q'],
+            ['duckduckgo','DuckDuckGo','https://duckduckgo.com/','q'],
+            ['yahoo','Yahoo','https://search.yahoo.com/search','p'],
+            ['brave','Brave Search','https://search.brave.com/search','q'],
+            ['ecosia','Ecosia','https://www.ecosia.org/search','q'],
+            ['startpage','Startpage','https://www.startpage.com/sp/search','query'],
+            ['qwant','Qwant','https://www.qwant.com/','q']
+        ];
+        await cdp.eval(`document.querySelector('#searchInput').value = 'proxmox backup'`);
+        for (const [id,name,url,param] of expectedEngines) {
+            await cdp.eval(`document.querySelector('#searchEngineButton').click()`);
+            assert.equal(await cdp.eval(`document.querySelector('#searchEngineButton').getAttribute('aria-expanded')`),'true');
+            if (id === 'google' && process.env.DASHBOARD_SEARCH_MENU_SCREENSHOT) {
+                const shot=await cdp.call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+                fs.writeFileSync(process.env.DASHBOARD_SEARCH_MENU_SCREENSHOT,Buffer.from(shot.data,'base64'));
+            }
+            await cdp.eval(`document.querySelector('#searchEngineMenu [data-engine="${id}"]').click()`);
+            const current = await cdp.eval(`(() => ({
+                action:document.querySelector('#webSearchForm').action,
+                param:document.querySelector('#searchInput').name,
+                placeholder:document.querySelector('#searchInput').placeholder,
+                text:document.querySelector('#searchInput').value,
+                selected:document.querySelector('#searchEngineMenu [aria-checked="true"]').dataset.engine,
+                stored:localStorage.getItem('dashboard-search-engine'),
+                menuHidden:document.querySelector('#searchEngineMenu').classList.contains('hidden'),
+                target:document.querySelector('#webSearchForm').target,
+                rel:document.querySelector('#webSearchForm').rel
+            }))()`);
+            assert.equal(current.action,url, `${id} must use its trusted HTTPS action`);
+            assert.equal(current.param,param, `${id} must use the right query parameter`);
+            assert.ok(current.placeholder.includes(name));
+            assert.equal(current.text,'proxmox backup', 'switching provider must preserve query text');
+            assert.equal(current.selected,id);
+            assert.equal(current.stored,id);
+            assert.equal(current.menuHidden,true);
+            assert.equal(current.target,'_blank');
+            assert.match(current.rel,/noopener/);
+        }
+        await cdp.eval(`document.querySelector('#searchEngineButton').click()`);
+        assert.equal(await cdp.eval(`document.querySelector('#searchEngineMenu').classList.contains('hidden')`),false);
+        await cdp.eval(`document.querySelector('#searchEngineMenu').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`);
+        assert.equal(await cdp.eval(`document.querySelector('#searchEngineMenu').classList.contains('hidden')`),true);
+        assert.equal(await cdp.eval(`document.activeElement?.id`),'searchEngineButton');
+        await cdp.eval(`document.querySelector('#searchEngineButton').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}))`);
+        assert.equal(await cdp.eval(`document.querySelector('#searchEngineButton').getAttribute('aria-expanded')`),'true');
+        await cdp.eval(`document.querySelector('#searchEngineMenu').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`);
+        await cdp.eval(`document.querySelector('#searchEngineButton').click()`);
+        await cdp.eval(`document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`);
+        assert.equal(await cdp.eval(`document.querySelector('#searchEngineMenu').classList.contains('hidden')`),true);
+        await cdp.eval(`document.querySelector('#searchEngineButton').click()`);
+        await cdp.eval(`document.querySelector('#searchEngineMenu [aria-checked="true"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}))`);
+        assert.equal(await cdp.eval(`document.querySelector('#searchEngineMenu').classList.contains('hidden')`),true,
+            'Tab must close the popup and permit normal keyboard navigation');
+        const formTest=await cdp.eval(`(() => {
+            const f=document.querySelector('#webSearchForm');
+            const input=document.querySelector('#searchInput');
+            input.value='';const e1=new Event('submit',{bubbles:true,cancelable:true});f.dispatchEvent(e1);
+            input.value='hello';const e2=new Event('submit',{bubbles:true,cancelable:true});f.dispatchEvent(e2);
+            return {emptyPrevented:e1.defaultPrevented,queryPrevented:e2.defaultPrevented};
+        })()`);
+        assert.equal(formTest.emptyPrevented,true, 'blank searches should not navigate');
+        assert.equal(formTest.queryPrevented,false, 'nonempty searches should be submitted');
+        console.log('✓ Switchable web search, fixed engine destinations, persisted choice, keyboard menu and consolidated Last check');
         // Old localStorage layouts migrate without changing config.json. A
         // current slider value must then persist independently of old presets.
         assert.equal(await cdp.eval(`document.querySelector('#layoutScale').value`), '135');
         assert.equal(await cdp.eval(`document.querySelector('#layoutScaleValue').textContent`), '135%');
+        assert.equal(await cdp.eval(`document.querySelector('#hostnameFontSize').value`), '130', 'hostname initially inherits the previous font size');
+        assert.equal(await cdp.eval(`document.querySelector('#hostnameFontSizeValue').textContent`), '130%');
+        assert.equal(await cdp.eval(`Number(getComputedStyle(document.body).getPropertyValue('--hostname-font-scale'))`), 1.3);
+        assert.equal(await cdp.eval(`localStorage.getItem('dashboard-hostname-font-size')`), null, 'the new hostname preference is not written until needed');
         assert.equal(await cdp.eval(`document.querySelector('#cardFontSize').value`), '130', 'new installs default to larger text');
         assert.equal(await cdp.eval(`document.querySelector('#cardFontSizeValue').textContent`), '130%');
         assert.equal(await cdp.eval(`Number(getComputedStyle(document.body).getPropertyValue('--card-font-scale'))`), 1.3);
@@ -130,8 +221,7 @@ async function main() {
         assert.equal(await cdp.eval(`document.querySelector('#layoutScale').min`), '25');
         await cdp.eval(`(() => {const e=document.querySelector('#layoutScale');e.value='100';e.dispatchEvent(new Event('input'));})()`);
 
-        // Independent, live font size slider. New default raises the small
-        // metrics/caption/status text rather than shrinking it with Layout scale.
+        // Layout, hostname and status/info must remain independent at all scales.
         const defaultFonts=await cdp.eval(`(() => ({
             title:parseFloat(getComputedStyle(document.querySelector('.card-title')).fontSize),
             description:parseFloat(getComputedStyle(document.querySelector('.card-description')).fontSize),
@@ -139,10 +229,13 @@ async function main() {
             status:parseFloat(getComputedStyle(document.querySelector('.card-footer .status')).fontSize)
         }))()`);
         assert.ok(defaultFonts.title>18 && defaultFonts.description>15 && defaultFonts.metrics>14 && defaultFonts.status>15,
-            'default font size must be increased, including response/TLS/uptime: '+JSON.stringify(defaultFonts));
-        const fontSizes=[];
+            'both default font sizes should retain V4.2.10 readability: '+JSON.stringify(defaultFonts));
+
+        // The old Font size setting remains the new Status/info preference.
+        // Its first change snapshots the original hostname size for persistence.
+        const infoSizes=[];
         for (const fontSize of [80,95,115,130,155,180]) {
-            await cdp.eval(`(() => {const el=document.querySelector('#cardFontSize');el.value=${fontSize};el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+            await cdp.eval(`(() => {const e=document.querySelector('#cardFontSize');e.value=${fontSize};e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
             await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
             const item=await cdp.eval(`(() => ({
                 value:Number(document.querySelector('#cardFontSize').value),
@@ -156,6 +249,7 @@ async function main() {
                 status:parseFloat(getComputedStyle(document.querySelector('.card-footer .status')).fontSize),
                 icon:document.querySelector('.service-card .card-icon').getBoundingClientRect().width,
                 minHeight:parseFloat(getComputedStyle(document.querySelector('.service-card')).minHeight),
+                hostname:document.querySelector('#hostnameFontSize').value,
                 layout:document.querySelector('#layoutScale').value
             }))()`);
             assert.equal(item.value,fontSize);
@@ -163,21 +257,65 @@ async function main() {
             assert.equal(item.aria,fontSize+' percent');
             assert.equal(item.stored,String(fontSize));
             assert.equal(item.css,fontSize/100);
+            assert.equal(item.hostname,'130');
             assert.equal(item.layout,'100');
-            fontSizes.push(item);
+            infoSizes.push(item);
         }
-        for (let i=1;i<fontSizes.length;i++) {
-            const a=fontSizes[i-1],b=fontSizes[i];
-            for (const type of ['title','description','metrics','status']) {
-                assert.ok(b[type]>a[type]+0.1,
-                    `font size slider must continuously grow ${type}: ${JSON.stringify(fontSizes)}`);
+        assert.equal(await cdp.eval(`localStorage.getItem('dashboard-hostname-font-size')`),'130',
+            'changing status/info must snapshot the former hostname size');
+        for (let i=1;i<infoSizes.length;i++) {
+            const a=infoSizes[i-1],b=infoSizes[i];
+            for (const type of ['description','metrics','status']) {
+                assert.ok(b[type]>a[type]+0.1,`status/info slider must grow ${type}: ${JSON.stringify(infoSizes)}`);
             }
-            assert.ok(Math.abs(a.icon-b.icon)<0.1 && Math.abs(a.minHeight-b.minHeight)<0.1,
-                'font size slider must not change icon size or card min-height: '+JSON.stringify(fontSizes));
+            assert.ok(Math.abs(a.title-b.title)<0.05 && Math.abs(a.icon-b.icon)<0.1 && Math.abs(a.minHeight-b.minHeight)<0.1,
+                'status/info slider must not change hostname, icon or card min-height: '+JSON.stringify(infoSizes));
         }
-        // Both controls must be independently adjustable, including an extra
-        // extra-compact 25% layout where a user still needs readable metrics.
-        await cdp.eval(`(() => {const e=document.querySelector('#cardFontSize');e.value='155';e.dispatchEvent(new Event('input'));})()`);
+
+        // A distinct hostname slider changes *only* card titles, not info,
+        // icons, spacing, layout scale, summary labels or section headings.
+        const hostnameSizes=[];
+        for (const fontSize of [80,95,115,130,155,180]) {
+            await cdp.eval(`(() => {const e=document.querySelector('#hostnameFontSize');e.value=${fontSize};e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+            await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+            const item=await cdp.eval(`(() => ({
+                value:Number(document.querySelector('#hostnameFontSize').value),
+                label:document.querySelector('#hostnameFontSizeValue').textContent,
+                aria:document.querySelector('#hostnameFontSize').getAttribute('aria-valuetext'),
+                stored:localStorage.getItem('dashboard-hostname-font-size'),
+                css:Number(getComputedStyle(document.body).getPropertyValue('--hostname-font-scale')),
+                title:parseFloat(getComputedStyle(document.querySelector('.card-title')).fontSize),
+                description:parseFloat(getComputedStyle(document.querySelector('.card-description')).fontSize),
+                metrics:parseFloat(getComputedStyle(document.querySelector('.service-metrics')).fontSize),
+                status:parseFloat(getComputedStyle(document.querySelector('.card-footer .status')).fontSize),
+                icon:document.querySelector('.service-card .card-icon').getBoundingClientRect().width,
+                minHeight:parseFloat(getComputedStyle(document.querySelector('.service-card')).minHeight),
+                info:document.querySelector('#cardFontSize').value,
+                layout:document.querySelector('#layoutScale').value
+            }))()`);
+            assert.equal(item.value,fontSize);
+            assert.equal(item.label,fontSize+'%');
+            assert.equal(item.aria,fontSize+' percent');
+            assert.equal(item.stored,String(fontSize));
+            assert.equal(item.css,fontSize/100);
+            assert.equal(item.info,'180');
+            assert.equal(item.layout,'100');
+            hostnameSizes.push(item);
+        }
+        for (let i=1;i<hostnameSizes.length;i++) {
+            const a=hostnameSizes[i-1],b=hostnameSizes[i];
+            assert.ok(b.title>a.title+0.1,`hostname slider must grow service title: ${JSON.stringify(hostnameSizes)}`);
+            for (const type of ['description','metrics','status','icon','minHeight']) {
+                assert.ok(Math.abs(b[type]-a[type])<0.1,
+                    `hostname slider must not change ${type}: ${JSON.stringify(hostnameSizes)}`);
+            }
+        }
+
+        // At even the smallest layout scale, both typography choices survive.
+        await cdp.eval(`(() => {
+            let e=document.querySelector('#hostnameFontSize');e.value='105';e.dispatchEvent(new Event('input'));
+            e=document.querySelector('#cardFontSize');e.value='155';e.dispatchEvent(new Event('input'));
+        })()`);
         const independent=[];
         for (const layout of [25,50,100,150]) {
             await cdp.eval(`(() => {const e=document.querySelector('#layoutScale');e.value=${layout};e.dispatchEvent(new Event('input'));})()`);
@@ -186,18 +324,21 @@ async function main() {
                 metrics:parseFloat(getComputedStyle(document.querySelector('.service-metrics')).fontSize),
                 icon:document.querySelector('.service-card .card-icon').getBoundingClientRect().width,
                 layout:document.querySelector('#layoutScale').value,
-                font:document.querySelector('#cardFontSize').value
+                hostname:document.querySelector('#hostnameFontSize').value,
+                info:document.querySelector('#cardFontSize').value
             }))()`));
         }
-        assert.ok(independent.every(x => x.font==='155') && independent[0].icon<independent[2].icon,
-            'font size should survive layout changes: '+JSON.stringify(independent));
+        assert.ok(independent.every(x => x.hostname==='105' && x.info==='155') && independent[0].icon<independent[2].icon,
+            'layout scale must preserve both typography controls: '+JSON.stringify(independent));
         assert.ok(independent.every(x => Math.abs(x.title-independent[0].title)<0.05 && Math.abs(x.metrics-independent[0].metrics)<0.05),
             'layout scale must not change independently chosen text sizes: '+JSON.stringify(independent));
         await cdp.eval(`(() => {
             let e=document.querySelector('#layoutScale');e.value='100';e.dispatchEvent(new Event('input'));
+            e=document.querySelector('#hostnameFontSize');e.value='130';e.dispatchEvent(new Event('input'));
             e=document.querySelector('#cardFontSize');e.value='130';e.dispatchEvent(new Event('input'));
         })()`);
         assert.equal(await cdp.eval(`localStorage.getItem('dashboard-card-font-size')`),'130');
+        assert.equal(await cdp.eval(`localStorage.getItem('dashboard-hostname-font-size')`),'130');
         // Hide status means hide current state AND response time, TLS expiry and uptime.
         const baselineStatus = await cdp.eval(`(() => ({
             metrics:document.querySelector('.service-metrics')?.textContent,
@@ -265,6 +406,12 @@ async function main() {
         await waitUntil(async () => cdp.eval(`!!document.querySelector('#loginForm')`), "offline login form");
         await cdp.eval(`document.querySelector('#adminPassword').value='dummy';document.querySelector('#loginForm').requestSubmit()`);
         await waitUntil(async () => cdp.eval(`document.body.classList.contains('edit-mode') && !!document.querySelector('#newHostCheckPort')`), "offline edit mode");
+        assert.equal(await cdp.eval(`document.querySelector('#searchEngineHint').classList.contains('hidden')`),false,
+            'Show discreet search engine hint in Edit Mode');
+        if (process.env.DASHBOARD_SEARCH_HINT_SCREENSHOT) {
+            const shot=await cdp.call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+            fs.writeFileSync(process.env.DASHBOARD_SEARCH_HINT_SCREENSHOT,Buffer.from(shot.data,'base64'));
+        }
         // Edit Mode phone preview must reflect Hide status as well.
         assert.ok(await cdp.eval(`document.querySelectorAll('.phone-service > small').length > 0`));
         await cdp.eval(`(() => {const e=document.querySelector('#hideServiceStatus');e.checked=true;e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -799,6 +946,7 @@ async function main() {
                     for (const font of [80,130,180]) {
                         await cdp.eval(`(() => {
                             let el=document.querySelector('#layoutScale');el.value=${layout};el.dispatchEvent(new Event('input'));
+                            el=document.querySelector('#hostnameFontSize');el.value=${font};el.dispatchEvent(new Event('input'));
                             el=document.querySelector('#cardFontSize');el.value=${font};el.dispatchEvent(new Event('input'));
                         })()`);
                         await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
@@ -825,6 +973,7 @@ async function main() {
                 }
                 await cdp.eval(`(() => {
                     let e=document.querySelector('#layoutScale');e.value='100';e.dispatchEvent(new Event('input'));
+                    e=document.querySelector('#hostnameFontSize');e.value='130';e.dispatchEvent(new Event('input'));
                     e=document.querySelector('#cardFontSize');e.value='130';e.dispatchEvent(new Event('input'));
                 })()`);
                 await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
@@ -841,7 +990,7 @@ async function main() {
         const editModeWidths=await cdp.eval(`window.__mockApi.config.sections.map(s=>s.widthPercent)`);
         assert.deepEqual(editModeWidths,savedWidths);
         assert.deepEqual(cdp.exceptions, []);
-        console.log("Offline Chromium UI test passed: independent 25–150% layout and 80–180% font size sliders, enlarged default card text/metrics, legacy preference migration, hide status, favicon/security flows, responsive 360–3840px viewports, card alignment and saved section widths.");
+        console.log("Offline Chromium UI test passed: live search engine selection, summary Last check, three independent 25–150% layout, 80–180% hostname and status/info font size sliders, enlarged default card text/metrics, legacy preference migration, hide status, favicon/security flows, responsive 360–3840px viewports, card alignment and saved section widths.");
     } finally {
         if (cdp) cdp.close();
         browser.kill('SIGTERM');

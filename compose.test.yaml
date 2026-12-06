@@ -1,10 +1,10 @@
-# DSdashboard V4.2.9 - responsive layout + 25-150% layout scale + 80-180% font size + Hide status test stack.
+# DSdashboard V4.2.11 - three independent layout, hostname and status/info sliders.
 # First build the image on the SAME Docker host Dockhand uses:
-# docker build -t dsdashboard:v4.2.9-test /opt/dsdashboard-v4/dsdashboard-main
+# docker build -t dsdashboard:v4.2.11-test /opt/dsdashboard-v4/dsdashboard-main
 # Reuses the existing test volumes; production remains untouched.
 services:
   dsdashboard-v4-test:
-    image: dsdashboard:v4.2.9-test
+    image: dsdashboard:v4.2.11-test
     pull_policy: never
     container_name: dsdashboard-v4-test
     init: true
