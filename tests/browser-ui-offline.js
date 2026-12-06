@@ -32,7 +32,7 @@ async function main() {
         const styleText = fs.readFileSync(path.join(root, "site/style.css"), "utf8");
         await cdp.eval(`(() => { const style = document.createElement('style'); style.textContent = ${JSON.stringify(styleText)}; document.head.appendChild(style); })()`);
         const mock = String.raw`(() => {
-            const data = new Map();
+            const data = new Map([['dashboard-layout', 'large']]);
             Object.defineProperty(window, 'localStorage', { configurable: true, value: {
                 getItem: k => data.get(k) ?? null,
                 setItem: (k,v) => { data.set(k,String(v)); },
@@ -45,7 +45,7 @@ async function main() {
                     { id:'docker', name:'Docker', url:'https://example.org', icon:'🐳', checkType:'http', tlsWarnDays: 30 }
                 ] }] },
                 status: { _meta: {checkedAt:new Date().toISOString()}, _details: {
-                    proxmox: {state:'online',responseMs:52,message:'HTTP 200'},
+                    proxmox: {state:'online',responseMs:52,tlsDaysRemaining:89,message:'HTTP 200'},
                     docker: {state:'offline',responseMs:81,message:'HTTP 503'}
                 } },
                 history: {proxmox: {'24h':{samples:4,uptime:100,avgResponseMs:52},'7d':{samples:4,uptime:100,avgResponseMs:52},'30d':{samples:4,uptime:100,avgResponseMs:52},hourly:[]}}
@@ -82,6 +82,84 @@ async function main() {
         await cdp.call("Runtime.evaluate", { expression: appScript, awaitPromise: false });
         await cdp.eval(`document.dispatchEvent(new Event('DOMContentLoaded'))`);
         await waitUntil(async () => cdp.eval(`document.querySelector('#servicesCount')?.textContent === '2' && document.querySelectorAll('.service-card').length === 2`), "offline initial rendering");
+        // Old localStorage layouts migrate without changing config.json. A
+        // current slider value must then persist independently of old presets.
+        assert.equal(await cdp.eval(`document.querySelector('#layoutScale').value`), '135');
+        assert.equal(await cdp.eval(`document.querySelector('#layoutScaleValue').textContent`), '135%');
+        await cdp.eval(`(() => {const e=document.querySelector('#layoutScale');e.value='100';e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+        assert.equal(await cdp.eval(`localStorage.getItem('dashboard-layout-scale')`), '100');
+        const liveScaleMeasurements=[];
+        for (const scale of [50, 75, 84, 100, 117, 150]) {
+            await cdp.eval(`(() => {const e=document.querySelector('#layoutScale');e.value=${scale};e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+            await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+            const measurement=await cdp.eval(`(() => ({
+                scale:Number(document.querySelector('#layoutScale').value),
+                label:document.querySelector('#layoutScaleValue').textContent,
+                aria:document.querySelector('#layoutScale').getAttribute('aria-valuetext'),
+                storage:localStorage.getItem('dashboard-layout-scale'),
+                css:Number(getComputedStyle(document.body).getPropertyValue('--layout-scale')),
+                title:parseFloat(getComputedStyle(document.querySelector('.card-title')).fontSize),
+                icon:document.querySelector('.service-card .card-icon').getBoundingClientRect().width,
+                minHeight:parseFloat(getComputedStyle(document.querySelector('.service-card')).minHeight)
+            }))()`);
+            assert.equal(measurement.scale,scale);
+            assert.equal(measurement.label,scale+'%');
+            assert.equal(measurement.aria,scale+' percent');
+            assert.equal(measurement.storage,String(scale));
+            assert.equal(measurement.css,scale/100);
+            liveScaleMeasurements.push(measurement);
+        }
+        for (let i=1;i<liveScaleMeasurements.length;i++) {
+            const a=liveScaleMeasurements[i-1],b=liveScaleMeasurements[i];
+            assert.ok(b.title>a.title && b.icon>a.icon && b.minHeight>a.minHeight,
+                'slider must smoothly grow title, icon and card height: '+JSON.stringify(liveScaleMeasurements));
+        }
+        // The new minimum must be materially smaller than legacy Compact (75%).
+        const minimum = liveScaleMeasurements[0], legacyCompact = liveScaleMeasurements[1];
+        assert.equal(minimum.scale, 50);
+        assert.equal(legacyCompact.scale, 75);
+        assert.ok(minimum.minHeight < legacyCompact.minHeight - 20 &&
+                  minimum.icon < legacyCompact.icon - 8 &&
+                  minimum.title < legacyCompact.title,
+            '50% must look substantially smaller than legacy Compact: '+JSON.stringify(liveScaleMeasurements));
+        await cdp.eval(`(() => {const e=document.querySelector('#layoutScale');e.value='100';e.dispatchEvent(new Event('input'));})()`);
+        // Hide status means hide current state AND response time, TLS expiry and uptime.
+        const baselineStatus = await cdp.eval(`(() => ({
+            metrics:document.querySelector('.service-metrics')?.textContent,
+            status:document.querySelector('.card-footer .status')?.textContent,
+            arrow:document.querySelector('.card-footer .card-arrow')?.textContent
+        }))()`);
+        assert.ok(baselineStatus.metrics.includes('52ms') && baselineStatus.metrics.includes('TLS 89d') && baselineStatus.metrics.includes('100.0% /24h'),
+            'test fixture must include response, TLS and uptime: '+JSON.stringify(baselineStatus));
+        assert.ok(baselineStatus.status.includes('Online'));
+        await cdp.eval(`(() => {const cb=document.querySelector('#hideServiceStatus');cb.checked=true;cb.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        // The card border-color has a short CSS transition; test its final state.
+        await sleep(220);
+        const hiddenStatus = await cdp.eval(`(() => ({
+            checked:document.querySelector('#hideServiceStatus').checked,
+            saved:localStorage.getItem('dashboard-hide-status'),
+            metrics:[...document.querySelectorAll('.service-card .service-metrics')].map(e=>getComputedStyle(e).display),
+            labels:[...document.querySelectorAll('.service-card .card-footer .status')].map(e=>getComputedStyle(e).display),
+            arrows:[...document.querySelectorAll('.service-card .card-footer .card-arrow')].map(e=>getComputedStyle(e).display),
+            cardBorder:getComputedStyle(document.querySelector('.offline-card')).borderTopColor,
+            regularBorder:getComputedStyle(document.querySelector('.service-card')).borderTopColor,
+            summary:document.querySelector('#onlineCount').textContent
+        }))()`);
+        assert.equal(hiddenStatus.checked, true);
+        assert.equal(hiddenStatus.saved, 'true');
+        assert.ok(hiddenStatus.metrics.length && hiddenStatus.metrics.every(d=>d==='none'), JSON.stringify(hiddenStatus));
+        assert.ok(hiddenStatus.labels.length && hiddenStatus.labels.every(d=>d==='none'), JSON.stringify(hiddenStatus));
+        assert.ok(hiddenStatus.arrows.every(d=>d!=='none'));
+        assert.equal(hiddenStatus.cardBorder, hiddenStatus.regularBorder, 'hidden state must not leak via card border');
+        assert.equal(hiddenStatus.summary, '1', 'overview totals should remain visible');
+        // Rerender must not expose the metrics while the preference remains enabled.
+        await cdp.eval(`document.querySelector('#serviceSearch').value='proxmox';document.querySelector('#serviceSearch').dispatchEvent(new Event('input'))`);
+        assert.equal(await cdp.eval(`getComputedStyle(document.querySelector('.service-card .service-metrics')).display`), 'none');
+        await cdp.eval(`document.querySelector('#serviceSearch').value='';document.querySelector('#serviceSearch').dispatchEvent(new Event('input'))`);
+        await cdp.eval(`(() => {const cb=document.querySelector('#hideServiceStatus');cb.checked=false;cb.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        assert.equal(await cdp.eval(`getComputedStyle(document.querySelector('.service-card .service-metrics')).display`),'block');
+        assert.ok(['flex','inline-flex'].includes(await cdp.eval(`getComputedStyle(document.querySelector('.card-footer .status')).display`)));
+        assert.equal(await cdp.eval(`localStorage.getItem('dashboard-hide-status')`),'false');
         // V4.2.4: a real full-width section with only two services must use
         // *all* available horizontal space, in view mode as well as Edit Mode.
         const initialTwoCardFill = await cdp.eval(String.raw`(() => {
@@ -112,6 +190,12 @@ async function main() {
         await waitUntil(async () => cdp.eval(`!!document.querySelector('#loginForm')`), "offline login form");
         await cdp.eval(`document.querySelector('#adminPassword').value='dummy';document.querySelector('#loginForm').requestSubmit()`);
         await waitUntil(async () => cdp.eval(`document.body.classList.contains('edit-mode') && !!document.querySelector('#newHostCheckPort')`), "offline edit mode");
+        // Edit Mode phone preview must reflect Hide status as well.
+        assert.ok(await cdp.eval(`document.querySelectorAll('.phone-service > small').length > 0`));
+        await cdp.eval(`(() => {const e=document.querySelector('#hideServiceStatus');e.checked=true;e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        assert.equal(await cdp.eval(`getComputedStyle(document.querySelector('.phone-service > small')).display`), 'none');
+        await cdp.eval(`(() => {const e=document.querySelector('#hideServiceStatus');e.checked=false;e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        assert.notEqual(await cdp.eval(`getComputedStyle(document.querySelector('.phone-service > small')).display`), 'none');
         // The editor must NOT reserve a side column or resize the dashboard.
         const initialEditLayout = await cdp.eval(`(() => {
             const dashboard = document.querySelector('#dashboard').getBoundingClientRect();
@@ -281,7 +365,7 @@ async function main() {
         assert.ok(Math.abs(twoColumnLayout.aWidth + twoColumnLayout.bWidth + twoColumnLayout.gap - twoColumnLayout.dashboardWidth) < 2, JSON.stringify(twoColumnLayout));
         // V4.2.4 regression: responsive service grids MUST fill free horizontal
         // space instead of reserving invisible auto-fill columns. Verify all
-        // layout modes with one, two and seven cards, and a very narrow section.
+        // continuous slider scales with one, two and seven cards, and a very narrow section.
         const fluidCardWidths = await cdp.eval(String.raw`(() => {
             const section=document.createElement('section');
             section.className='dashboard-section';
@@ -290,9 +374,10 @@ async function main() {
             section.append(grid); document.body.append(section);
             const original=document.querySelector('#dashboard .service-card');
             const rows=[];
-            for (const mode of ['normal','compact','large']) {
-                document.body.classList.remove('layout-normal','layout-compact','layout-large');
-                document.body.classList.add('layout-'+mode);
+            for (const scale of [50,75,100,150]) {
+                const input=document.querySelector('#layoutScale');
+                input.value=String(scale);
+                input.dispatchEvent(new Event('input'));
                 grid.replaceChildren(original.cloneNode(true));
                 const available=grid.getBoundingClientRect().width;
                 const one=grid.firstChild.getBoundingClientRect().width;
@@ -305,22 +390,22 @@ async function main() {
                 const narrowCards=[...grid.children].map(c=>c.getBoundingClientRect());
                 const narrowOverflow=narrowCards.some(rect=>rect.width>narrowAvailable+1 ||
                     rect.right>grid.getBoundingClientRect().right+1);
-                rows.push({mode, available, one, two, crowded, narrowAvailable, narrowOverflow});
+                rows.push({scale, available, one, two, crowded, narrowAvailable, narrowOverflow});
                 section.style.width='800px';
             }
-            document.body.classList.remove('layout-normal','layout-compact','layout-large');
-            document.body.classList.add('layout-normal');
+            const input=document.querySelector('#layoutScale');
+            input.value='100';input.dispatchEvent(new Event('input'));
             section.remove();
             return rows;
         })()`);
         for (const sample of fluidCardWidths) {
             assert.ok(Math.abs(sample.one-sample.available) < 2,
-                `Single card must fill its whole section (${sample.mode}): ${JSON.stringify(sample)}`);
+                `Single card must fill its whole section (${sample.scale}): ${JSON.stringify(sample)}`);
             assert.ok(sample.two.every(width=>width>sample.available*0.43) &&
                 Math.abs(sample.two[0]-sample.two[1])<2,
-                `Two cards must divide the available width (${sample.mode}): ${JSON.stringify(sample)}`);
+                `Two cards must divide the available width (${sample.scale}): ${JSON.stringify(sample)}`);
             assert.ok(sample.crowded>0 && sample.crowded<=sample.available && !sample.narrowOverflow,
-                `Crowded/narrow layout must not overflow (${sample.mode}): ${JSON.stringify(sample)}`);
+                `Crowded/narrow layout must not overflow (${sample.scale}): ${JSON.stringify(sample)}`);
         }
 
         // V4.2.3 regression: two side-by-side sections with 6 versus 7 cards
@@ -359,34 +444,34 @@ async function main() {
             const p = await rowParity();
             return p.counts.join(',') === '6,7' && p.cardRows.every(g=>g.trackHeight.endsWith('px'));
         }, 'six versus seven service rows aligned');
-        for (const mode of ['normal','compact','large']) {
+        for (const scale of [50,75,100,150]) {
             await cdp.eval(`(() => {
-                const control=document.querySelector('#layoutMode');
-                control.value=${JSON.stringify(mode)};
-                control.dispatchEvent(new Event('change'));
+                const control=document.querySelector('#layoutScale');
+                control.value=${scale};
+                control.dispatchEvent(new Event('input'));
             })()`);
             await waitUntil(async () => {
                 const p = await rowParity();
                 return p.cardRows.every(g => g.trackHeight.endsWith('px'));
-            }, `synchronized ${mode} service rows`);
+            }, `synchronized ${scale}% service rows`);
             const parity = await rowParity();
-            if (mode === 'normal' && process.env.DASHBOARD_CARD_ROWS_SCREENSHOT) {
+            if (scale === 100 && process.env.DASHBOARD_CARD_ROWS_SCREENSHOT) {
                 const shot = await cdp.call('Page.captureScreenshot', {format:'png', captureBeyondViewport:true});
                 fs.writeFileSync(process.env.DASHBOARD_CARD_ROWS_SCREENSHOT, Buffer.from(shot.data, 'base64'));
             }
             const allHeights = parity.cardRows.flatMap(g => g.heights);
             assert.ok(allHeights.every(h => Math.abs(h-allHeights[0]) < 1.5),
-                `${mode}: heights differ: ${JSON.stringify(parity)}`);
+                `${scale}%: heights differ: ${JSON.stringify(parity)}`);
             assert.ok(parity.cardRows.every(g=>g.cols >= 1), JSON.stringify(parity));
             const overlapRows = Math.min(...parity.cardRows.map(g=>g.rowTops.length));
             for (let index=0; index<overlapRows; index++) {
                 assert.ok(Math.abs(parity.cardRows[0].rowTops[index]-parity.cardRows[1].rowTops[index]) < 2,
-                    `${mode}: card row ${index} does not line up: ${JSON.stringify(parity)}`);
+                    `${scale}%: card row ${index} does not line up: ${JSON.stringify(parity)}`);
             }
         }
         await cdp.eval(`(() => {
-            document.querySelector('#layoutMode').value='normal';
-            document.querySelector('#layoutMode').dispatchEvent(new Event('change'));
+            document.querySelector('#layoutScale').value='100';
+            document.querySelector('#layoutScale').dispatchEvent(new Event('input'));
             for (const fixture of document.querySelectorAll('.fixture-service')) fixture.remove();
             window.dispatchEvent(new Event('resize'));
         })()`);
@@ -607,8 +692,8 @@ async function main() {
                     `bottom alignment broken at ${width}: ${JSON.stringify(layout)}`);
             }
             if ([390,3440].includes(width)) {
-                for (const mode of ['compact','large','normal']) {
-                    await cdp.eval(`(() => {const e=document.querySelector('#layoutMode'); e.value='${mode}';e.dispatchEvent(new Event('change'));})()`);
+                for (const scale of [50,150,100]) {
+                    await cdp.eval(`(() => {const e=document.querySelector('#layoutScale'); e.value=${scale};e.dispatchEvent(new Event('input'));})()`);
                     await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
                     const modeLayout=await cdp.eval(`(() => ({
                         outside:document.documentElement.scrollWidth>document.documentElement.clientWidth+2,
@@ -616,7 +701,7 @@ async function main() {
                         widths:[...document.querySelectorAll('.dashboard-section')].map(section=>section.getBoundingClientRect().width)
                     }))()`);
                     assert.ok(!modeLayout.outside && !modeLayout.negative,
-                        `layout ${mode} overflows at ${width}: ${JSON.stringify(modeLayout)}`);
+                        `layout ${scale}% overflows at ${width}: ${JSON.stringify(modeLayout)}`);
                 }
             }
             if (process.env.DASHBOARD_RESPONSIVE_SCREENSHOT_DIR && [390,1440,3440].includes(width)) {
@@ -631,7 +716,7 @@ async function main() {
         const editModeWidths=await cdp.eval(`window.__mockApi.config.sections.map(s=>s.widthPercent)`);
         assert.deepEqual(editModeWidths,savedWidths);
         assert.deepEqual(cdp.exceptions, []);
-        console.log("Offline Chromium UI test passed: existing UX/favicons/security flows and responsive 360–3840px viewport, zoom-equivalent DPR, row alignment and saved width preservation.");
+        console.log("Offline Chromium UI test passed: live 50–150% layout scale (including legacy preference migration), UX/favicons/security flows and responsive 360–3840px viewport, zoom-equivalent DPR, card alignment and saved section-width preservation.");
     } finally {
         if (cdp) cdp.close();
         browser.kill('SIGTERM');

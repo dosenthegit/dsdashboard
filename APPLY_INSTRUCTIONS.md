@@ -1,4 +1,4 @@
-# DSdashboard V4.2.7 - complete Git source release
+# DSdashboard V4.2.8 - complete Git source release (50–150% scale and complete card status hiding)
 
 This package contains the complete application source, workflow files, tests, current-version README and both documentation images. It does NOT include a personal runtime dashboard configuration or operational monitoring data.
 
@@ -26,7 +26,7 @@ This package contains the complete application source, workflow files, tests, cu
 5. Commit and push only when the staged diff does not contain secrets or personal service URLs:
 
    ```bash
-   git commit -m "Release DSdashboard v4.2.7 - responsive layout"
+   git commit -m "Release DSdashboard v4.2.8 - layout scale slider"
    git push origin main
    ```
 
@@ -37,7 +37,7 @@ This package contains the complete application source, workflow files, tests, cu
 If you use Dockhand on the same host as the local image build, `compose.test.yaml` reuses the established test site/data volumes and port 8081. Build on that Docker host with:
 
 ```bash
-docker build -t dsdashboard:v4.2.7-test .
+docker build -t dsdashboard:v4.2.8-test .
 ```
 
 Then use `compose.test.yaml` and recreate the test stack. Your production volumes are not part of this source package.

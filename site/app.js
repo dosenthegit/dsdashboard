@@ -5,6 +5,24 @@
     const SECTION_GAP_PX = 18;
     const SECTION_MIN_WIDTH_PX = 280;
     const SECTION_MIN_PERCENT = 5;
+    const LAYOUT_SCALE_MIN = 50;
+    const LAYOUT_SCALE_MAX = 150;
+
+    function normalizeLayoutScale(value) {
+        if (value === null || value === undefined || value === "") return 100;
+        const parsed = Number(value);
+        return Number.isFinite(parsed)
+            ? Math.min(LAYOUT_SCALE_MAX, Math.max(LAYOUT_SCALE_MIN, Math.round(parsed)))
+            : 100;
+    }
+
+    function savedLayoutScale() {
+        const saved = localStorage.getItem("dashboard-layout-scale");
+        if (saved !== null) return normalizeLayoutScale(saved);
+        // Migrate the former three layout choices without changing any config.json.
+        const previous = localStorage.getItem("dashboard-layout");
+        return { compact: 75, normal: 100, large: 135 }[previous] ?? 100;
+    }
 
     function normalizeSectionWidth(value) {
         const width = Number(value);
@@ -289,7 +307,7 @@
         locked: false,
         search: "",
         filter: "all",
-        layout: localStorage.getItem("dashboard-layout") || "normal",
+        layoutScale: savedLayoutScale(),
         hideStatus: localStorage.getItem("dashboard-hide-status") === "true",
         favorites: new Set(readStoredArray("dashboard-favorites")),
         editMode: false,
@@ -360,11 +378,12 @@
     }
 
     function applyViewPreferences() {
-        if (!["normal", "compact", "large"].includes(state.layout)) state.layout = "normal";
-        document.body.classList.toggle("layout-compact", state.layout === "compact");
-        document.body.classList.toggle("layout-large", state.layout === "large");
+        state.layoutScale = normalizeLayoutScale(state.layoutScale);
+        document.body.style.setProperty("--layout-scale", String(state.layoutScale / 100));
         document.body.classList.toggle("hide-service-status", state.hideStatus);
-        elements.layoutMode.value = state.layout;
+        elements.layoutScale.value = String(state.layoutScale);
+        elements.layoutScaleValue.textContent = `${state.layoutScale}%`;
+        elements.layoutScale.setAttribute("aria-valuetext", `${state.layoutScale} percent`);
         elements.hideStatus.checked = state.hideStatus;
     }
 
@@ -393,7 +412,8 @@
         elements.search = document.getElementById("serviceSearch");
         elements.statusFilter = document.getElementById("statusFilter");
         elements.favoritesFilter = document.getElementById("favoritesFilter");
-        elements.layoutMode = document.getElementById("layoutMode");
+        elements.layoutScale = document.getElementById("layoutScale");
+        elements.layoutScaleValue = document.getElementById("layoutScaleValue");
         elements.hideStatus = document.getElementById("hideServiceStatus");
         elements.summaryNote = document.getElementById("summaryNote");
         elements.statsGrid = document.getElementById("statsGrid");
@@ -451,9 +471,11 @@
             elements.statusFilter.value = state.filter;
             renderDashboard();
         });
-        elements.layoutMode.addEventListener("change", () => {
-            state.layout = elements.layoutMode.value;
-            localStorage.setItem("dashboard-layout", state.layout);
+        // The range input updates on every pointer movement or keyboard step.
+        // Scale is a local view preference; it never rewrites saved section widths.
+        elements.layoutScale.addEventListener("input", () => {
+            state.layoutScale = normalizeLayoutScale(elements.layoutScale.value);
+            localStorage.setItem("dashboard-layout-scale", String(state.layoutScale));
             applyViewPreferences();
             alignSectionRows();
         });
@@ -461,6 +483,7 @@
             state.hideStatus = elements.hideStatus.checked;
             localStorage.setItem("dashboard-hide-status", String(state.hideStatus));
             applyViewPreferences();
+            alignSectionRows();
         });
 
         elements.modalOverlay.addEventListener("click", (event) => {

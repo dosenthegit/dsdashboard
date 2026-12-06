@@ -1251,6 +1251,17 @@ textarea {
 .search-field input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(96,165,250,.14); }
 .control-label { min-width: 125px; display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
 .control-label .form-select { min-height: 42px; padding: 9px 12px; }
+/* Live layout scale slider: responsive, keyboard-accessible and readable. */
+.layout-scale-control { flex: 0 1 210px; min-width: 185px; }
+.layout-scale-field {
+    display: flex; align-items: center; gap: 11px;
+    min-height: 42px; padding: 0 11px;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--panel-soft);
+}
+.layout-scale-field:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(96,165,250,.14); }
+.layout-scale-field input[type="range"] { flex: 1 1 auto; min-width: 60px; width: 100%; margin: 0; cursor: pointer; accent-color: var(--blue); }
+.layout-scale-field output { min-width: 43px; text-align: right; color: var(--muted-strong); font-size: 13px; font-variant-numeric: tabular-nums; }
 .view-checkbox { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-strong); padding: 12px 0; }
 .view-checkbox input { accent-color: var(--blue); }
 .service-card-shell { position: relative; min-width: 0; }
@@ -1270,18 +1281,16 @@ textarea {
 .status-card-warning { border-color: rgba(251,191,36,.3); }
 .status-card-unknown { border-color: rgba(148,163,184,.22); }
 .status-card-maintenance { border-color: rgba(96,165,250,.25); }
-.hide-service-status .service-card .card-footer .status { display: none; }
-body.layout-compact .services-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 9px; }
-body.layout-compact .service-card { min-height: 125px; padding: 15px 14px 12px; }
-body.layout-compact .service-card-shell .service-card { padding-right: 75px; }
-body.layout-compact .card-icon { font-size: 28px; margin-bottom: 8px; }
-body.layout-compact .card-icon .dashboard-icon-img { width: 28px; height: 28px; }
-body.layout-compact .card-title { font-size: 15px; }
-body.layout-compact .card-footer { margin-top: 9px; }
-body.layout-large .services-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 18px; }
-body.layout-large .service-card { min-height: 225px; padding: 26px; }
-body.layout-large .service-card-shell .service-card { padding-right: 90px; }
-body.layout-large .card-icon { font-size: 48px; }
+/* Hide ALL per-service status information, not just the online/offline label.
+   Keep the navigation arrow and the independent dashboard summary available. */
+.hide-service-status .service-card .service-metrics,
+.hide-service-status .service-card .card-footer .status,
+.hide-service-status .phone-service > small { display: none; }
+.hide-service-status .service-card .card-footer { justify-content: flex-end; }
+.hide-service-status .service-card.offline-card,
+.hide-service-status .service-card.status-card-warning,
+.hide-service-status .service-card.status-card-unknown,
+.hide-service-status .service-card.status-card-maintenance { border-color: var(--border); }
 .history-modal { max-width: 680px; padding: 8px 4px; }
 .history-modal h2 { margin-top: 0; overflow-wrap: anywhere; }
 .muted { color: var(--muted); }
@@ -1300,7 +1309,6 @@ body.layout-large .card-icon { font-size: 48px; }
     .dashboard-controls .search-field { flex-basis: 100%; }
     .control-label { flex: 1 1 120px; }
     .summary-note { padding: 0 16px 12px; }
-    body.layout-large .services-grid, body.layout-compact .services-grid { grid-template-columns: 1fr; }
     .service-card-actions { opacity: 1; }
 }
 
@@ -1423,8 +1431,6 @@ body.layout-large .card-icon { font-size: 48px; }
 .dashboard-section > .services-grid { flex: 0 0 auto; }
 .dashboard-section > .bookmark-drop-zone { margin-top: auto; }
 body { --service-icon-slot: 42px; --service-emoji-size: 40px; }
-body.layout-compact { --service-icon-slot: 28px; --service-emoji-size: 28px; }
-body.layout-large { --service-icon-slot: 48px; --service-emoji-size: 48px; }
 .service-card .card-icon,
 .preview-card .card-icon {
     display: flex;
@@ -1508,60 +1514,46 @@ body.layout-large { --service-icon-slot: 48px; --service-emoji-size: 48px; }
 .section-header { gap: clamp(10px, 0.8vw, 18px); }
 .section-title { font-size: clamp(18px, calc(12px + 0.4vw), 27px); }
 
-/* Auto-fit preserves the no-empty-columns behavior. The minimum grows on wide
-   displays so a 4K screen doesn't create tiny, densely packed cards. */
+/* Layout scale is a per-browser viewing preference, continuously adjustable
+   from 50% to 150%. At 100% these rules match the responsive baseline.
+   Grid auto-fit still expands sparse rows to the full available section width. */
+body { --layout-scale: 1; }
 .services-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--responsive-card-min)), 1fr));
-    gap: var(--responsive-card-gap);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(160px, calc(var(--responsive-card-min) * var(--layout-scale)))), 1fr));
+    gap: clamp(8px, calc(var(--responsive-card-gap) * var(--layout-scale)), 33px);
 }
 .service-card {
-    min-height: clamp(178px, 9.3vw, 262px);
-    padding: var(--responsive-card-padding);
+    min-height: clamp(92px, calc(clamp(178px, 9.3vw, 262px) * var(--layout-scale)), 393px);
+    padding: clamp(8px, calc(var(--responsive-card-padding) * var(--layout-scale)), 51px);
 }
 .service-card-shell .service-card {
-    padding-right: clamp(90px, 6vw, 126px);
+    padding-right: max(67px, calc(clamp(90px, 6vw, 126px) * var(--layout-scale)));
 }
-.card-title { font-size: var(--responsive-card-title); overflow-wrap: anywhere; }
-.card-description { font-size: var(--responsive-card-body); overflow-wrap: anywhere; }
+.card-icon { margin-bottom: clamp(4px, calc(14px * var(--layout-scale)), 22px); }
+.card-title {
+    font-size: clamp(10px, calc(var(--responsive-card-title) * var(--layout-scale)), 35px);
+    overflow-wrap: anywhere;
+}
+.card-description {
+    font-size: clamp(9px, calc(var(--responsive-card-body) * var(--layout-scale)), 26px);
+    overflow-wrap: anywhere;
+}
 .service-metrics {
-    font-size: var(--responsive-card-metrics);
+    font-size: clamp(8px, calc(var(--responsive-card-metrics) * var(--layout-scale)), 26px);
     line-height: 1.45;
     overflow-wrap: anywhere;
 }
-.status { font-size: var(--responsive-card-status); }
-.card-footer { margin-top: clamp(16px, 1vw, 26px); }
+.status { font-size: clamp(9px, calc(var(--responsive-card-status) * var(--layout-scale)), 26px); }
+.card-footer { margin-top: clamp(6px, calc(clamp(16px, 1vw, 26px) * var(--layout-scale)), 39px); }
+.service-card-actions .icon-button, .card-top-tools .icon-button {
+    width: clamp(24px, calc(30px * var(--layout-scale)), 42px);
+    height: clamp(24px, calc(30px * var(--layout-scale)), 42px);
+    font-size: clamp(11px, calc(15px * var(--layout-scale)), 23px);
+}
 body {
-    --service-icon-slot: clamp(42px, 1.9vw, 64px);
-    --service-emoji-size: clamp(40px, 1.85vw, 62px);
+    --service-icon-slot: clamp(calc(42px * var(--layout-scale)), calc(1.9vw * var(--layout-scale)), calc(64px * var(--layout-scale)));
+    --service-emoji-size: clamp(calc(40px * var(--layout-scale)), calc(1.85vw * var(--layout-scale)), calc(62px * var(--layout-scale)));
 }
-body.layout-compact {
-    --service-icon-slot: clamp(28px, 1.4vw, 44px);
-    --service-emoji-size: clamp(28px, 1.4vw, 44px);
-}
-body.layout-large {
-    --service-icon-slot: clamp(48px, 2.3vw, 76px);
-    --service-emoji-size: clamp(48px, 2.3vw, 76px);
-}
-body.layout-compact .services-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, clamp(175px, 9vw, 290px)), 1fr));
-    gap: clamp(9px, 0.65vw, 16px);
-}
-body.layout-compact .service-card {
-    min-height: clamp(125px, 7vw, 200px);
-    padding: clamp(14px, 0.9vw, 24px);
-}
-body.layout-compact .service-card-shell .service-card { padding-right: clamp(75px, 5vw, 112px); }
-body.layout-compact .card-title { font-size: clamp(15px, calc(10px + 0.3vw), 21px); }
-body.layout-large .services-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, clamp(300px, 14vw, 460px)), 1fr));
-    gap: clamp(16px, 0.9vw, 28px);
-}
-body.layout-large .service-card {
-    min-height: clamp(225px, 11vw, 310px);
-    padding: clamp(24px, 1.35vw, 42px);
-}
-body.layout-large .service-card-shell .service-card { padding-right: clamp(90px, 6vw, 140px); }
-body.layout-large .card-title { font-size: clamp(18px, calc(12px + 0.42vw), 27px); }
 
 /* Scale summary widgets, toolbar text and interactive controls on high DPI
    desktop screens while retaining comfortable touch targets on small devices. */
@@ -1612,24 +1604,20 @@ body.layout-large .card-title { font-size: clamp(18px, calc(12px + 0.42vw), 27px
     .dashboard-controls { gap: 9px; }
     .dashboard-controls .search-field { flex-basis: 100%; }
     .control-label { flex: 1 1 120px; min-width: 0; }
+    .layout-scale-control { flex: 1 1 190px; max-width: none; }
     .dashboard-section { min-width: 0; min-inline-size: 0; }
     #dashboard > .dashboard-section { flex-basis: 100% !important; }
-    .services-grid,
-    body.layout-compact .services-grid,
-    body.layout-large .services-grid { grid-template-columns: minmax(0, 1fr); }
-    .service-card,
-    body.layout-compact .service-card,
-    body.layout-large .service-card {
-        min-height: 160px;
-        padding: 18px 16px;
+    .services-grid { grid-template-columns: minmax(0, 1fr); }
+    .service-card {
+        min-height: clamp(88px, calc(160px * var(--layout-scale)), 240px);
+        padding: clamp(8px, calc(18px * var(--layout-scale)), 27px)
+                 clamp(8px, calc(16px * var(--layout-scale)), 24px);
     }
-    .service-card-shell .service-card,
-    body.layout-compact .service-card-shell .service-card,
-    body.layout-large .service-card-shell .service-card { padding-right: 90px; }
-    body.layout-compact .service-card { min-height: 132px; padding-top: 15px; padding-bottom: 14px; }
-    body.layout-large .service-card { min-height: 204px; padding-top: 22px; padding-bottom: 20px; }
-    .card-title, body.layout-large .card-title { font-size: clamp(16px, 4vw, 19px); }
-    .service-metrics { font-size: 13px; }
+    .service-card-shell .service-card {
+        padding-right: max(67px, calc(90px * var(--layout-scale)));
+    }
+    .card-title { font-size: clamp(10px, calc(clamp(16px, 4vw, 19px) * var(--layout-scale)), 29px); }
+    .service-metrics { font-size: clamp(8px, calc(13px * var(--layout-scale)), 20px); }
     .section-title { font-size: clamp(18px, 4.5vw, 21px); }
     .edit-sidebar { width: calc(100vw - 24px); max-height: 92dvh; }
     .modal-overlay { padding: 10px; }

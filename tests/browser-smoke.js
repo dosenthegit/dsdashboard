@@ -108,8 +108,9 @@ async function main() {
         await cdp.eval(`document.querySelector('#favoritesFilter').click()`);
         assert.equal(await cdp.eval(`document.querySelectorAll('.service-card').length`), 1);
         await cdp.eval(`document.querySelector('#favoritesFilter').click()`);
-        await cdp.eval(`document.querySelector('#layoutMode').value='compact'; document.querySelector('#layoutMode').dispatchEvent(new Event('change', { bubbles: true }))`);
-        assert.equal(await cdp.eval(`document.body.classList.contains('layout-compact')`), true);
+        await cdp.eval(`document.querySelector('#layoutScale').value='85'; document.querySelector('#layoutScale').dispatchEvent(new Event('input', { bubbles: true }))`);
+        assert.equal(await cdp.eval(`document.querySelector('#layoutScaleValue').textContent`), '85%');
+        assert.equal(await cdp.eval(`localStorage.getItem('dashboard-layout-scale')`), '85');
         await cdp.eval(`document.querySelector('.service-card-actions button[title="Health history"]').click()`);
         assert.equal(await cdp.eval(`document.querySelector('.history-modal')?.textContent.includes('24h:')`), true);
         await cdp.eval(`document.querySelector('.history-modal button').click()`);

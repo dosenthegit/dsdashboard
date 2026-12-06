@@ -1,3 +1,12 @@
+## 4.2.8 – Continuous layout scale
+
+- Replaced Compact / Normal / Large with a live **Layout scale** slider (50–150%, 1% increments), with a true minimum smaller than Compact.
+- Scale service-card dimensions, typography, icon slots, gaps and action controls without changing the responsive section configuration.
+- Save the setting locally per browser and migrate previously saved layout modes automatically.
+- Keep single-column mobile cards, section percentages, auto-fit expansion and shared card-row height alignment.
+- Expanded browser regressions to verify that 50% cards are smaller than former Compact (75%), live slider movement, persistence, legacy migration and responsive extremes.
+- **Hide status** now hides status labels/dots, response time, TLS expiry and 24-hour uptime on service cards, neutralizes status-colored card borders and recalculates aligned card rows; dashboard-wide totals remain visible.
+
 # Changelog
 
 ## 4.2.7 — Adaptive responsive interface
