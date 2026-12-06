@@ -400,8 +400,44 @@
         elements.controls = document.getElementById("dashboardControls");
     }
 
+    let viewportLayoutFrame = 0;
+    function syncViewportSectionWidths() {
+        // Recalculate the flex-gap correction when the viewport/zoom changes.
+        // Saved percentages stay untouched: narrow-screen stacking is CSS-only.
+        if (viewportLayoutFrame) cancelAnimationFrame(viewportLayoutFrame);
+        viewportLayoutFrame = requestAnimationFrame(() => {
+            viewportLayoutFrame = 0;
+            if (!state.resizing) {
+                const gap = sectionGap();
+                for (const section of elements.dashboard.querySelectorAll(":scope > .dashboard-section")) {
+                    const index = Number(section.dataset.sectionIndex);
+                    const saved = state.config.sections[index];
+                    if (!saved) continue;
+                    const width = normalizeSectionWidth(saved.widthPercent);
+                    const correction = (gap * (1 - width / 100)).toFixed(4);
+                    section.style.flexBasis = `calc(${width}% - ${correction}px)`;
+                }
+            }
+            alignSectionRows();
+        });
+    }
+
     function bindGlobalEvents() {
-        window.addEventListener("resize", alignSectionRows);
+        window.addEventListener("resize", syncViewportSectionWidths);
+        window.addEventListener("orientationchange", syncViewportSectionWidths);
+        // Respond to a changed embedding container even when window.resize
+        // does not fire, without observing the section heights we normalize.
+        if (typeof ResizeObserver !== "undefined") {
+            let lastWidth = -1;
+            const dashboardObserver = new ResizeObserver(entries => {
+                const width = entries[0]?.contentRect.width ?? 0;
+                if (Math.abs(width - lastWidth) < 0.5) return;
+                lastWidth = width;
+                syncViewportSectionWidths();
+            });
+            dashboardObserver.observe(elements.dashboard);
+        }
+        if (document.fonts?.ready) void document.fonts.ready.then(alignSectionRows);
         elements.editModeButton.addEventListener("click", handleEditModeButton);
         elements.toolbarExitButton.addEventListener("click", exitEditMode);
         elements.editSidebarToggle.addEventListener("click", () => setSidebarOpen(true));

@@ -1,6 +1,6 @@
-# DSdashboard V4.2.6 — safe website favicons
+# DSdashboard — safe website favicons
 
-**Baseline:** V4.2.4 is unchanged and remains the stable reference. V4.2.6 builds on the V4.2.5 protected favicon implementation.
+**Current behavior:** Secure public-website favicon discovery is available to authenticated editors, enabled by default and disabled with `DASHBOARD_FAVICONS_ENABLED=false`.
 
 ## Default: enabled, with explicit opt-out
 
@@ -11,7 +11,7 @@ environment:
   DASHBOARD_FAVICONS_ENABLED: "false"
 ```
 
-Remove the override or set it to `"true"` to enable it again. Unexpected values are treated as disabled, not enabled. The included `compose.test.yaml` uses the enabled default and documents the opt-out for the V4.2.6 Dockhand test stack. Keep `DASHBOARD_ADMIN_PASSWORD` configured as before and continue using `/site` and `/data` persistent volumes.
+Remove the override or set it to `"true"` to enable it again. Unexpected values are treated as disabled, not enabled. The included `compose.test.yaml` uses the enabled default and documents the opt-out for the current Dockhand test stack. Keep `DASHBOARD_ADMIN_PASSWORD` configured as before and continue using `/site` and `/data` persistent volumes.
 
 ## User interface
 

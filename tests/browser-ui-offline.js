@@ -276,7 +276,7 @@ async function main() {
         await cdp.eval(`document.querySelector('#newHostUrl').value='https://different.example.net/';document.querySelector('#newHostUrl').dispatchEvent(new Event('change',{bubbles:true}));`);
         assert.equal(await cdp.eval(`document.querySelector('#newHostIcon').value`), '🌍');
         await cdp.eval(`document.querySelector('.editor-drawer-header button').click()`);
-        const twoColumnLayout = await cdp.eval(`(() => { const [a,b] = [...document.querySelectorAll('.dashboard-section')].map(s=>s.getBoundingClientRect()); return {sameRow: Math.abs(a.top-b.top) < 2, aWidth:a.width, bWidth:b.width, gap:b.left-a.right, dashboardWidth:document.querySelector('#dashboard').getBoundingClientRect().width};})()`);
+        const twoColumnLayout = await cdp.eval(`(() => { const [a,b] = [...document.querySelectorAll('.dashboard-section')].map(s=>s.getBoundingClientRect()); return {sameRow: Math.abs(a.top-b.top) < 2, aWidth:a.width, bWidth:b.width, gap:b.left-a.right, dashboardWidth:document.querySelector('#dashboard').getBoundingClientRect().width,gap:parseFloat(getComputedStyle(document.querySelector('#dashboard')).columnGap)};})()`);
         assert.equal(twoColumnLayout.sameRow, true, JSON.stringify(twoColumnLayout));
         assert.ok(Math.abs(twoColumnLayout.aWidth + twoColumnLayout.bWidth + twoColumnLayout.gap - twoColumnLayout.dashboardWidth) < 2, JSON.stringify(twoColumnLayout));
         // V4.2.4 regression: responsive service grids MUST fill free horizontal
@@ -417,9 +417,9 @@ async function main() {
             await cdp.eval(`document.querySelector('#sectionWidthPercent').value=${JSON.stringify(String(width))}; document.querySelector('#sectionForm').requestSubmit()`);
             await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[${index}].widthPercent === ${width} && document.querySelectorAll('.dashboard-section').length === 3`), 'three-column width saved');
         }
-        const threeColumnLayout = await cdp.eval(`(() => { const r=[...document.querySelectorAll('.dashboard-section')].map(s=>s.getBoundingClientRect()); return {tops:r.map(x=>x.top),widths:r.map(x=>x.width),sum:r.reduce((sum,x)=>sum+x.width,0),dashboardWidth:document.querySelector('#dashboard').getBoundingClientRect().width};})()`);
+        const threeColumnLayout = await cdp.eval(`(() => { const r=[...document.querySelectorAll('.dashboard-section')].map(s=>s.getBoundingClientRect()); return {tops:r.map(x=>x.top),widths:r.map(x=>x.width),sum:r.reduce((sum,x)=>sum+x.width,0),dashboardWidth:document.querySelector('#dashboard').getBoundingClientRect().width,gap:parseFloat(getComputedStyle(document.querySelector('#dashboard')).columnGap)};})()`);
         assert.ok(threeColumnLayout.tops.every(y=>Math.abs(y-threeColumnLayout.tops[0])<2),JSON.stringify(threeColumnLayout));
-        assert.ok(Math.abs(threeColumnLayout.sum+2*18-threeColumnLayout.dashboardWidth)<2,JSON.stringify(threeColumnLayout));
+        assert.ok(Math.abs(threeColumnLayout.sum+2*threeColumnLayout.gap-threeColumnLayout.dashboardWidth)<2,JSON.stringify(threeColumnLayout));
         // Section borders align even when the service counts differ.
         const rowBottoms = await cdp.eval(`[...document.querySelectorAll('.dashboard-section')].map(s=>s.getBoundingClientRect().bottom)`);
         assert.ok(rowBottoms.every(y=>Math.abs(y-rowBottoms[0])<2),JSON.stringify(rowBottoms));
@@ -554,8 +554,84 @@ async function main() {
             mobileDrawer.bottom<=mobileDrawer.screenHeight && mobileDrawer.height<=mobileDrawer.screenHeight*0.93,
             JSON.stringify(mobileDrawer));
         assert.ok(mobileDrawer.dashWidth>0);
+
+        // Responsive viewport regression: percentages are stored as logical
+        // configuration values, never rewritten by a phone/tablet/4K reflow.
+        await cdp.eval(`document.querySelector('#editorBackdrop').click()`);
+        await cdp.eval(`document.querySelectorAll('.dashboard-section')[0].querySelector('.section-actions button').click()`);
+        await cdp.eval(`document.querySelector('#sectionWidthPercent').value='31.67'; document.querySelector('#sectionForm').requestSubmit()`);
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[0].widthPercent === 31.67`), 'test widths restored to three-column desktop row');
+        const savedWidths = await cdp.eval(`window.__mockApi.config.sections.map(s=>s.widthPercent)`);
+        await cdp.eval(`document.querySelector('#toolbarExitButton').click()`);
+        // Clear persistent test notifications before collecting visual snapshots.
+        await cdp.eval(`document.querySelector('#toastContainer').replaceChildren()`);
+        // Both normal monitoring view and editing view must preserve the layout.
+        for (const width of [360,390,600,820,1024,1440,1920,2560,3440,3840,390,1520]) {
+            await cdp.call('Emulation.setDeviceMetricsOverride',{width,height:width<=420?844:1100,deviceScaleFactor:width>2000?2:1,mobile:false});
+            // Wait for CSS media queries, ResizeObserver and async row alignment.
+            await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))`);
+            const layout = await cdp.eval(String.raw`(() => {
+                const dashboard=document.querySelector('#dashboard');
+                const db=dashboard.getBoundingClientRect();
+                const sections=[...dashboard.querySelectorAll(':scope > .dashboard-section')].map(el=>{
+                    const r=el.getBoundingClientRect();
+                    const grid=el.querySelector('.services-grid');
+                    return {x:r.x,y:r.y,width:r.width,right:r.right,top:r.top,bottom:r.bottom,
+                        cardWidths:[...grid.children].map(c=>c.getBoundingClientRect().width),
+                        iconSizes:[...grid.querySelectorAll('.card-icon')].map(c=>c.getBoundingClientRect().width)};
+                });
+                return {
+                    screen:innerWidth, clientWidth:document.documentElement.clientWidth,
+                    scrollWidth:document.documentElement.scrollWidth,
+                    dashX:db.left,dashWidth:db.width,dashRight:db.right,
+                    columnGap:parseFloat(getComputedStyle(dashboard).columnGap),
+                    summaryCols:getComputedStyle(document.querySelector('.stats-grid')).gridTemplateColumns.split(' ').length,
+                    sections,
+                    savedPct:window.__mockApi.config.sections.map(s=>s.widthPercent)
+                };
+            })()`);
+            assert.equal(layout.screen,width, JSON.stringify(layout));
+            assert.deepEqual(layout.savedPct,savedWidths, 'viewport resizing must not persist new section widths');
+            assert.ok(layout.dashX>=0 && layout.dashRight<=width+1, `dashboard outside viewport ${JSON.stringify(layout)}`);
+            assert.ok(layout.sections.every(x => x.x>=layout.dashX-1 && x.right<=layout.dashRight+1 && x.cardWidths.every(w=>w>120)),
+                `section/card clipped at ${width}: ${JSON.stringify(layout)}`);
+            assert.ok(layout.scrollWidth<=layout.clientWidth+2, `horizontal scrolling at ${width}: ${JSON.stringify(layout)}`);
+            if (width<=760) {
+                assert.ok(layout.sections.every(x=>Math.abs(x.width-layout.dashWidth)<2), `mobile sections must use full width at ${width}: ${JSON.stringify(layout)}`);
+                assert.equal(layout.summaryCols,2);
+            }
+            if (width>=1440) {
+                assert.ok(layout.sections.every(x=>Math.abs(x.top-layout.sections[0].top)<2),
+                    `all three sections should remain side by side at ${width}: ${JSON.stringify(layout)}`);
+                assert.ok(layout.sections.every(x=>Math.abs(x.bottom-layout.sections[0].bottom)<2),
+                    `bottom alignment broken at ${width}: ${JSON.stringify(layout)}`);
+            }
+            if ([390,3440].includes(width)) {
+                for (const mode of ['compact','large','normal']) {
+                    await cdp.eval(`(() => {const e=document.querySelector('#layoutMode'); e.value='${mode}';e.dispatchEvent(new Event('change'));})()`);
+                    await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+                    const modeLayout=await cdp.eval(`(() => ({
+                        outside:document.documentElement.scrollWidth>document.documentElement.clientWidth+2,
+                        negative:[...document.querySelectorAll('.service-card')].some(card=>card.getBoundingClientRect().width<120),
+                        widths:[...document.querySelectorAll('.dashboard-section')].map(section=>section.getBoundingClientRect().width)
+                    }))()`);
+                    assert.ok(!modeLayout.outside && !modeLayout.negative,
+                        `layout ${mode} overflows at ${width}: ${JSON.stringify(modeLayout)}`);
+                }
+            }
+            if (process.env.DASHBOARD_RESPONSIVE_SCREENSHOT_DIR && [390,1440,3440].includes(width)) {
+                const screenshot = await cdp.call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+                const out=path.join(process.env.DASHBOARD_RESPONSIVE_SCREENSHOT_DIR,`responsive-${width}.png`);
+                fs.mkdirSync(path.dirname(out),{recursive:true});
+                fs.writeFileSync(out,Buffer.from(screenshot.data,'base64'));
+            }
+        }
+        await cdp.eval(`document.querySelector('#editModeButton').click()`);
+        await waitUntil(async () => cdp.eval(`document.body.classList.contains('edit-mode')`), 'edit mode after viewport transitions');
+        const editModeWidths=await cdp.eval(`window.__mockApi.config.sections.map(s=>s.widthPercent)`);
+        assert.deepEqual(editModeWidths,savedWidths);
         assert.deepEqual(cdp.exceptions, []);
-        console.log("Offline Chromium UI test passed: favicon import and manual icon choice, fluid 1/2/7-card widths in all layouts, matched 6-vs-7 card heights, edit/view layout parity, centered modal, section rows, icons, bookmarks, reorder, resizing and mobile wrap.");
+        console.log("Offline Chromium UI test passed: existing UX/favicons/security flows and responsive 360–3840px viewport, zoom-equivalent DPR, row alignment and saved width preservation.");
     } finally {
         if (cdp) cdp.close();
         browser.kill('SIGTERM');

@@ -1,6 +1,6 @@
 # DSdashboard
 
-**Self-hosted service dashboard | Version 4.2.6 | Docker-ready**
+**Self-hosted service dashboard | Version 4.2.7 | Docker-ready**
 
 DSdashboard brings your services, bookmarks and infrastructure into one customizable dashboard. Organize cards into freely resizable sections, see service availability and certificate expiry at a glance, and manage everything through a password-protected editing interface.
 
@@ -18,7 +18,7 @@ DSdashboard brings your services, bookmarks and infrastructure into one customiz
 - **Fast editing:** a centered Add Host / Edit Section / Add Section dialog, drag-and-drop reordering, and direct import of browser bookmarks or web links into a section.
 - **Recovery tools:** automatic configuration backups, manual backup creation, import/export, backup previews and restore.
 - **Access controls:** authenticated editing, optional private viewing, CSRF protection, session management, login rate limiting and scrypt password hashes.
-- **Responsive interface:** dark/light themes, mobile-friendly layouts and a mobile preview in Edit Mode.
+- **Responsive interface:** automatically adapts spacing, text, icons, cards and controls to phone, tablet, desktop and ultrawide viewports, including browser zoom and rotation; dark/light themes and a mobile preview in Edit Mode.
 
 ## Dashboard view
 
@@ -42,9 +42,9 @@ The dashboard supports these service states: **Online**, **Warning**, **Offline*
 
 ### Layout and sections
 
-In **Edit Mode**, use the resize handle on the side of a section to set its width freely, or enter a percentage (including decimals) in **Edit Section**. Multiple smaller sections can sit side by side; a full-width section can span the row below. The layout wraps automatically as space runs out, and narrow/mobile screens display sections at full width.
+In **Edit Mode**, use the resize handle on the side of a section to set its width freely, or enter a percentage (including decimals) in **Edit Section**. Multiple smaller sections can sit side by side; a full-width section can span the row below. The layout wraps automatically as space runs out, and narrow/mobile screens display sections at full width. Viewport changes and browser zoom automatically recalculate section gaps without changing their saved percentages, so switching devices does not overwrite your desktop layout. Card typography, spacing and minimum widths grow on wide screens to maintain readability; on phones, controls reflow and service cards use one column.
 
-Service cards use the full available width within their own section. Their rows and heights stay visually aligned across adjacent sections; the section containing fewer cards can retain unused space at the bottom instead of stretching its cards vertically. Icon display sizes follow the selected layout: **Normal 42 px**, **Compact 28 px**, and **Large 48 px**.
+Service cards use the full available width within their own section. Their rows and heights stay visually aligned across adjacent sections; the section containing fewer cards can retain unused space at the bottom instead of stretching its cards vertically. The selected **Normal**, **Compact** or **Large** layout defines the relative icon and card sizes; icon slots scale consistently across sections on large displays while retaining practical minimum sizes.
 
 ## Edit Mode and configuration tools
 
@@ -187,6 +187,8 @@ DSdashboard creates automatic configuration backups before relevant changes and 
 ## Security and network deployment
 
 Viewing the dashboard is open by default, while **editing always requires authentication**. You can require login for viewing under **Security (Edit Mode)**. Administrative changes use authenticated sessions and CSRF protection; passwords are hashed, and login attempts are rate-limited.
+
+Keep your runtime `/site/config.json`, `/site/status.json`, `/data` directory and `.env` file **out of the public Git repository**; a safe example is supplied in `defaults/config.json`, and missing runtime files are initialized by the application.
 
 Use DSdashboard behind a trusted **HTTPS reverse proxy** with appropriate VLAN and firewall restrictions. If every browser connection uses HTTPS, set `COOKIE_SECURE=true`. Avoid exposing the container port directly to untrusted networks; when the reverse proxy is on the same host, `DASHBOARD_BIND_IP=127.0.0.1` can limit direct access. Keep outbound firewall restrictions in place even with the favicon safety checks.
 

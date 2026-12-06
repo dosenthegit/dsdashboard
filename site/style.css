@@ -1474,3 +1474,184 @@ body.layout-large { --service-icon-slot: 48px; --service-emoji-size: 48px; }
 .favicon-fetch-row .button { flex: 0 0 auto; font-size: 12px; padding: 8px 10px; }
 .favicon-fetch-status { color: var(--muted); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
 .favicon-fetch-row [hidden] { display: none !important; }
+
+
+/* Responsive viewport layout: adaptive sizing without altering saved section widths.
+   CSS viewport pixels already account for device resolution, browser zoom and DPR;
+   viewport media queries react immediately to resizing and rotation. */
+:root {
+    --responsive-page-gutter: clamp(16px, 1.55vw, 54px);
+    --responsive-section-gap: clamp(14px, 1vw, 30px);
+    --responsive-section-padding: clamp(14px, 0.85vw, 28px);
+    --responsive-card-gap: clamp(10px, 0.74vw, 22px);
+    --responsive-card-min: clamp(240px, 12vw, 400px);
+    --responsive-card-padding: clamp(20px, 1.12vw, 34px);
+    --responsive-card-title: clamp(16px, calc(11px + 0.35vw), 23px);
+    --responsive-card-body: clamp(13px, calc(9px + 0.23vw), 17px);
+    --responsive-card-metrics: clamp(12px, calc(8px + 0.27vw), 17px);
+    --responsive-card-status: clamp(13px, calc(9px + 0.25vw), 17px);
+}
+
+/* Keep the header, summary, filters, dashboard and editing area on the same
+   horizontal grid at every viewport size. */
+.hero { padding: clamp(16px, 1.2vw, 32px) var(--responsive-page-gutter) 16px; }
+.stats-grid { padding: 0 var(--responsive-page-gutter) 18px; }
+.summary-note { padding: 0 var(--responsive-page-gutter) 12px; }
+.dashboard-controls { padding: 0 var(--responsive-page-gutter) 18px; }
+.editor-toolbar { padding: 0 var(--responsive-page-gutter) 18px; }
+.edit-mode-notice { margin: 0 var(--responsive-page-gutter) 18px; }
+.app-layout { padding: 0 var(--responsive-page-gutter); }
+.edit-panels { padding: 0 var(--responsive-page-gutter) 36px; }
+.footer { padding: 20px var(--responsive-page-gutter) 34px; }
+#dashboard.dashboard { gap: var(--responsive-section-gap); }
+.dashboard-section { padding: var(--responsive-section-padding); }
+.section-header { gap: clamp(10px, 0.8vw, 18px); }
+.section-title { font-size: clamp(18px, calc(12px + 0.4vw), 27px); }
+
+/* Auto-fit preserves the no-empty-columns behavior. The minimum grows on wide
+   displays so a 4K screen doesn't create tiny, densely packed cards. */
+.services-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--responsive-card-min)), 1fr));
+    gap: var(--responsive-card-gap);
+}
+.service-card {
+    min-height: clamp(178px, 9.3vw, 262px);
+    padding: var(--responsive-card-padding);
+}
+.service-card-shell .service-card {
+    padding-right: clamp(90px, 6vw, 126px);
+}
+.card-title { font-size: var(--responsive-card-title); overflow-wrap: anywhere; }
+.card-description { font-size: var(--responsive-card-body); overflow-wrap: anywhere; }
+.service-metrics {
+    font-size: var(--responsive-card-metrics);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.status { font-size: var(--responsive-card-status); }
+.card-footer { margin-top: clamp(16px, 1vw, 26px); }
+body {
+    --service-icon-slot: clamp(42px, 1.9vw, 64px);
+    --service-emoji-size: clamp(40px, 1.85vw, 62px);
+}
+body.layout-compact {
+    --service-icon-slot: clamp(28px, 1.4vw, 44px);
+    --service-emoji-size: clamp(28px, 1.4vw, 44px);
+}
+body.layout-large {
+    --service-icon-slot: clamp(48px, 2.3vw, 76px);
+    --service-emoji-size: clamp(48px, 2.3vw, 76px);
+}
+body.layout-compact .services-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, clamp(175px, 9vw, 290px)), 1fr));
+    gap: clamp(9px, 0.65vw, 16px);
+}
+body.layout-compact .service-card {
+    min-height: clamp(125px, 7vw, 200px);
+    padding: clamp(14px, 0.9vw, 24px);
+}
+body.layout-compact .service-card-shell .service-card { padding-right: clamp(75px, 5vw, 112px); }
+body.layout-compact .card-title { font-size: clamp(15px, calc(10px + 0.3vw), 21px); }
+body.layout-large .services-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, clamp(300px, 14vw, 460px)), 1fr));
+    gap: clamp(16px, 0.9vw, 28px);
+}
+body.layout-large .service-card {
+    min-height: clamp(225px, 11vw, 310px);
+    padding: clamp(24px, 1.35vw, 42px);
+}
+body.layout-large .service-card-shell .service-card { padding-right: clamp(90px, 6vw, 140px); }
+body.layout-large .card-title { font-size: clamp(18px, calc(12px + 0.42vw), 27px); }
+
+/* Scale summary widgets, toolbar text and interactive controls on high DPI
+   desktop screens while retaining comfortable touch targets on small devices. */
+.stat-card { min-width: 0; min-height: clamp(86px, 5vw, 124px); padding: clamp(16px, 1.1vw, 30px); }
+.stat-number { font-size: clamp(26px, 1.5vw, 38px); }
+.stat-label { font-size: clamp(13px, calc(9px + 0.22vw), 17px); }
+.stat-icon { flex: 0 0 auto; }
+.google-search input { height: clamp(46px, 2.7vw, 60px); }
+.google-search { min-width: 0; }
+.search-field { min-width: 0; }
+.dashboard-controls .search-field input { min-width: 0; }
+.control-label .form-select { font-size: clamp(13px, calc(9px + 0.22vw), 16px); }
+.view-checkbox { white-space: normal; }
+.form-grid > *, .modal-grid > *, .edit-panels > * { min-width: 0; }
+.panel { overflow-wrap: anywhere; }
+
+/* Tablet / narrow laptop: preserve the search bar and edit button without a
+   three-row header. Existing 2-column stats and panel layouts still apply. */
+@media (max-width: 1180px) {
+    .hero {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "heading tools" "search search";
+        gap: 12px 16px;
+    }
+    .hero-left { grid-area: heading; text-align: left; justify-content: flex-start; }
+    .hero-center { grid-area: search; min-width: 0; }
+    .hero-right { grid-area: tools; justify-content: flex-end; }
+    .google-search { width: 100%; }
+    .stats-grid { gap: 12px; }
+}
+
+/* Phone and small tablet: don't change persistent section percentages, simply
+   display each section and service tile at the available viewport width. */
+@media (max-width: 760px) {
+    :root {
+        --responsive-page-gutter: clamp(12px, 3.8vw, 20px);
+        --responsive-section-gap: 14px;
+        --responsive-section-padding: 14px;
+        --responsive-card-gap: 12px;
+    }
+    .hero { padding: 16px var(--responsive-page-gutter) 14px; }
+    .hero h1 { font-size: clamp(26px, 6vw, 36px); }
+    .hero-right .button { min-height: 44px; padding: 10px 12px; }
+    .stats-grid { gap: 10px; padding-bottom: 14px; }
+    .stat-card { gap: 10px; padding: 12px; min-height: 76px; }
+    .stat-number { font-size: clamp(22px, 5vw, 28px); }
+    .stat-label { font-size: 13px; }
+    .dashboard-controls { gap: 9px; }
+    .dashboard-controls .search-field { flex-basis: 100%; }
+    .control-label { flex: 1 1 120px; min-width: 0; }
+    .dashboard-section { min-width: 0; min-inline-size: 0; }
+    #dashboard > .dashboard-section { flex-basis: 100% !important; }
+    .services-grid,
+    body.layout-compact .services-grid,
+    body.layout-large .services-grid { grid-template-columns: minmax(0, 1fr); }
+    .service-card,
+    body.layout-compact .service-card,
+    body.layout-large .service-card {
+        min-height: 160px;
+        padding: 18px 16px;
+    }
+    .service-card-shell .service-card,
+    body.layout-compact .service-card-shell .service-card,
+    body.layout-large .service-card-shell .service-card { padding-right: 90px; }
+    body.layout-compact .service-card { min-height: 132px; padding-top: 15px; padding-bottom: 14px; }
+    body.layout-large .service-card { min-height: 204px; padding-top: 22px; padding-bottom: 20px; }
+    .card-title, body.layout-large .card-title { font-size: clamp(16px, 4vw, 19px); }
+    .service-metrics { font-size: 13px; }
+    .section-title { font-size: clamp(18px, 4.5vw, 21px); }
+    .edit-sidebar { width: calc(100vw - 24px); max-height: 92dvh; }
+    .modal-overlay { padding: 10px; }
+    .modal { max-height: calc(100dvh - 20px); padding: 18px; }
+    .modal-grid, .form-grid { grid-template-columns: minmax(0, 1fr); }
+    .footer { flex-wrap: wrap; gap: 8px; }
+    .functions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 420px) {
+    .hero { gap: 10px; }
+    .hero-right .button { font-size: 12px; padding: 9px 10px; }
+    .stats-grid { gap: 8px; }
+    .stat-card { padding: 10px; }
+    .summary-note { line-height: 1.4; }
+    .dashboard-controls .button { flex: 1 1 auto; }
+    .section-actions { gap: 7px; }
+    .editor-dialog-tabs button { flex-basis: 100px; }
+    .edit-panels { gap: 12px; }
+    .phone-frame { max-width: 100%; }
+    .backup-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .backup-row .button { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .service-card, .button, .google-search input { transition-duration: 0.01ms; }
+}

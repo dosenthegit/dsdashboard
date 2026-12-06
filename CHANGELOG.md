@@ -1,3 +1,14 @@
+# Changelog
+
+## 4.2.7 — Adaptive responsive interface
+
+- Scale section padding, service card minimum widths, typography, icons and spacing with the active viewport.
+- Preserve the continuous percentage-based section layout and align card rows on screens that display sections side by side.
+- Recalculate section width gap corrections after resizing, zoom, orientation changes and dashboard container width changes without changing saved config values.
+- Reflow search, filters, summary cards, controls and centered editor dialogs on tablets and phones.
+- Respect reduced-motion preferences.
+- Keep all monitoring, favicon, bookmark, editing, import/export and backup behavior unchanged.
+
 ## 4.2.6 — Safe favicon downloads enabled by default (2026-11-29)
 
 - Favicon discovery is enabled when `DASHBOARD_FAVICONS_ENABLED` is omitted; set `DASHBOARD_FAVICONS_ENABLED=false` to disable it entirely.
