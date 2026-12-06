@@ -1251,7 +1251,7 @@ textarea {
 .search-field input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(96,165,250,.14); }
 .control-label { min-width: 125px; display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
 .control-label .form-select { min-height: 42px; padding: 9px 12px; }
-/* Live layout scale slider: responsive, keyboard-accessible and readable. */
+/* Independent layout and card font size sliders: responsive, keyboard-accessible. */
 .layout-scale-control { flex: 0 1 210px; min-width: 185px; }
 .layout-scale-field {
     display: flex; align-items: center; gap: 11px;
@@ -1514,10 +1514,12 @@ body { --service-icon-slot: 42px; --service-emoji-size: 40px; }
 .section-header { gap: clamp(10px, 0.8vw, 18px); }
 .section-title { font-size: clamp(18px, calc(12px + 0.4vw), 27px); }
 
-/* Layout scale is a per-browser viewing preference, continuously adjustable
-   from 50% to 150%. At 100% these rules match the responsive baseline.
-   Grid auto-fit still expands sparse rows to the full available section width. */
-body { --layout-scale: 1; }
+/* Layout and font scaling are independent per-browser preferences:
+   layout 25-150% controls card dimensions, icon slots and spacing;
+   font 80-180% controls title, description, metrics and status typography.
+   At the default 130% font setting, these values are more readable than before.
+   Grid auto-fit still expands sparse rows to the full section width. */
+body { --layout-scale: 1; --card-font-scale: 1.3; }
 .services-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, max(160px, calc(var(--responsive-card-min) * var(--layout-scale)))), 1fr));
     gap: clamp(8px, calc(var(--responsive-card-gap) * var(--layout-scale)), 33px);
@@ -1531,19 +1533,19 @@ body { --layout-scale: 1; }
 }
 .card-icon { margin-bottom: clamp(4px, calc(14px * var(--layout-scale)), 22px); }
 .card-title {
-    font-size: clamp(10px, calc(var(--responsive-card-title) * var(--layout-scale)), 35px);
+    font-size: clamp(11px, calc(var(--responsive-card-title) * var(--card-font-scale)), 42px);
     overflow-wrap: anywhere;
 }
 .card-description {
-    font-size: clamp(9px, calc(var(--responsive-card-body) * var(--layout-scale)), 26px);
+    font-size: clamp(11px, calc(var(--responsive-card-body) * var(--card-font-scale)), 34px);
     overflow-wrap: anywhere;
 }
 .service-metrics {
-    font-size: clamp(8px, calc(var(--responsive-card-metrics) * var(--layout-scale)), 26px);
+    font-size: clamp(11px, calc(var(--responsive-card-metrics) * var(--card-font-scale)), 34px);
     line-height: 1.45;
     overflow-wrap: anywhere;
 }
-.status { font-size: clamp(9px, calc(var(--responsive-card-status) * var(--layout-scale)), 26px); }
+.status { font-size: clamp(11px, calc(var(--responsive-card-status) * var(--card-font-scale)), 34px); }
 .card-footer { margin-top: clamp(6px, calc(clamp(16px, 1vw, 26px) * var(--layout-scale)), 39px); }
 .service-card-actions .icon-button, .card-top-tools .icon-button {
     width: clamp(24px, calc(30px * var(--layout-scale)), 42px);
@@ -1553,6 +1555,58 @@ body { --layout-scale: 1; }
 body {
     --service-icon-slot: clamp(calc(42px * var(--layout-scale)), calc(1.9vw * var(--layout-scale)), calc(64px * var(--layout-scale)));
     --service-emoji-size: clamp(calc(40px * var(--layout-scale)), calc(1.85vw * var(--layout-scale)), calc(62px * var(--layout-scale)));
+}
+
+
+/* At 25–49% the classic 160px grid floor and 92px minimum card height
+   otherwise prevent the slider from actually making smaller tiles.
+   Above 50%, retain the established responsive grid unchanged. Below it,
+   scale the effective column minimum smoothly while keeping a readable
+   112px lower bound and protecting the editor controls from overlap. */
+body.ultra-compact-layout .service-card {
+    min-height: clamp(52px, calc(clamp(178px, 9.3vw, 262px) * var(--layout-scale)), 393px);
+    padding: clamp(5px, calc(var(--responsive-card-padding) * var(--layout-scale)), 51px);
+}
+body.ultra-compact-layout .service-card-shell .service-card {
+    padding-top: 40px;
+    padding-right: clamp(8px, calc(18px * var(--layout-scale)), 12px);
+}
+body.ultra-compact-layout .service-card-actions {
+    top: 6px;
+    right: 6px;
+    gap: 4px;
+}
+body.ultra-compact-layout .card-top-tools {
+    top: 6px;
+    right: 6px;
+    width: 52px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+}
+body.ultra-compact-layout.edit-mode .service-card {
+    padding-top: 70px;
+    padding-left: 26px;
+}
+@media (min-width: 761px) {
+    body.ultra-compact-layout .services-grid {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, max(112px, calc(max(320px, var(--responsive-card-min)) * var(--layout-scale)))), 1fr));
+    }
+}
+@media (max-width: 760px) {
+    body.ultra-compact-layout .service-card-shell .service-card {
+        padding-top: clamp(6px, calc(18px * var(--layout-scale)), 12px);
+        padding-right: 68px;
+    }
+    body.ultra-compact-layout .card-top-tools {
+        width: auto;
+        flex-wrap: nowrap;
+    }
+    body.ultra-compact-layout.edit-mode .service-card {
+        padding-top: clamp(6px, calc(18px * var(--layout-scale)), 12px);
+        padding-left: 34px;
+        padding-right: 120px;
+    }
 }
 
 /* Scale summary widgets, toolbar text and interactive controls on high DPI
@@ -1616,8 +1670,8 @@ body {
     .service-card-shell .service-card {
         padding-right: max(67px, calc(90px * var(--layout-scale)));
     }
-    .card-title { font-size: clamp(10px, calc(clamp(16px, 4vw, 19px) * var(--layout-scale)), 29px); }
-    .service-metrics { font-size: clamp(8px, calc(13px * var(--layout-scale)), 20px); }
+    .card-title { font-size: clamp(11px, calc(clamp(16px, 4vw, 19px) * var(--card-font-scale)), 38px); }
+    .service-metrics { font-size: clamp(11px, calc(13px * var(--card-font-scale)), 34px); }
     .section-title { font-size: clamp(18px, 4.5vw, 21px); }
     .edit-sidebar { width: calc(100vw - 24px); max-height: 92dvh; }
     .modal-overlay { padding: 10px; }

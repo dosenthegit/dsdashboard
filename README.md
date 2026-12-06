@@ -1,6 +1,6 @@
 # DSdashboard
 
-**Self-hosted service dashboard | Version 4.2.8 | Docker-ready**
+**Self-hosted service dashboard | Version 4.2.9 | Docker-ready**
 
 DSdashboard brings your services, bookmarks and infrastructure into one customizable dashboard. Organize cards into freely resizable sections, see service availability and certificate expiry at a glance, and manage everything through a password-protected editing interface.
 
@@ -13,7 +13,7 @@ DSdashboard brings your services, bookmarks and infrastructure into one customiz
 - **Flexible dashboard:** arrange multiple sections on one row, resize them continuously by dragging, reorder sections and cards, and use colored section headings.
 - **Consistent card layout:** sections on the same row share a common bottom edge, corresponding service-card rows align, and service cards expand to use available horizontal space.
 - **Monitoring and history:** HTTP(S), TCP and ICMP checks; response-time warnings; TLS certificate expiration warnings; maintenance mode; and measured availability over 24 hours, 7 days and 30 days.
-- **Find what you need:** Google search, dashboard search (`Ctrl+K` or `/`), status filters, browser-saved favorites, and continuous 50–150% layout scale slider.
+- **Find what you need:** Google search, dashboard search (`Ctrl+K` or `/`), status filters, browser-saved favorites, and independent **Layout scale** (25–150%) and **Font size** (80–180%) sliders.
 - **Icons:** built-in emojis, searchable Dashboard Icons, and secure on-demand website favicon discovery with local caching.
 - **Fast editing:** a centered Add Host / Edit Section / Add Section dialog, drag-and-drop reordering, and direct import of browser bookmarks or web links into a section.
 - **Recovery tools:** automatic configuration backups, manual backup creation, import/export, backup previews and restore.
@@ -22,7 +22,7 @@ DSdashboard brings your services, bookmarks and infrastructure into one customiz
 
 ## Dashboard view
 
-The header shows the **total number of services**, **Online**, **Offline** and **24-hour uptime**. Status filters, Favorites, layout controls and a service search field help you focus on the services you need.
+The header shows the **total number of services**, **Online**, **Offline** and **24-hour uptime**. Status filters, Favorites, separate Layout scale and Font size sliders, and a service search field help you focus on the services you need.
 
 Each service card can show its icon, title, description, link, current status, response time and available monitoring information. For example:
 
@@ -44,7 +44,7 @@ The dashboard supports these service states: **Online**, **Warning**, **Offline*
 
 In **Edit Mode**, use the resize handle on the side of a section to set its width freely, or enter a percentage (including decimals) in **Edit Section**. Multiple smaller sections can sit side by side; a full-width section can span the row below. The layout wraps automatically as space runs out, and narrow/mobile screens display sections at full width. Viewport changes and browser zoom automatically recalculate section gaps without changing their saved percentages, so switching devices does not overwrite your desktop layout. Card typography, spacing and minimum widths grow on wide screens to maintain readability; on phones, controls reflow and service cards use one column.
 
-Service cards use the full available width within their own section. Their rows and heights stay visually aligned across adjacent sections; the section containing fewer cards can retain unused space at the bottom instead of stretching its cards vertically. Use the **Layout scale** slider (50–150%) above the dashboard to adjust card width, height, icon size, typography and spacing immediately, including on mobile and ultrawide displays. At 50%, service cards become especially dense, with smaller icons, text, spacing and minimum heights. The percentage is saved in this browser (localStorage), not in `config.json`, so each device can use its own preferred scale without modifying saved section widths. **Hide status** removes the Online/Offline/Warning label and dot, response time, TLS certificate expiry and 24-hour uptime from each service card. It keeps card links and the separate dashboard-wide summary available. The Hide status preference is saved per browser.
+Service cards use the full available width within their own section. Their rows and heights stay visually aligned across adjacent sections; the section containing fewer cards can retain unused space at the bottom instead of stretching its cards vertically. Use the **Layout scale** slider (25–150%) to adjust card width, height, icons and spacing immediately; its 25% minimum allows much denser service-card layouts while retaining accessible editing controls. The separate **Font size** slider (80–180%, default **130%**) independently adjusts service-card titles, descriptions, monitoring metrics (response time, TLS expiry and uptime) and Online/Offline status text, without scaling icons, buttons or section headings. This increases the default text readability and makes it possible to keep text readable even with a small layout scale. Both percentages update live and are saved as **per-browser localStorage preferences**, not in `config.json`; neither modifies saved section widths, and each device can choose its own scales. **Hide status** removes the Online/Offline/Warning label and dot, response time, TLS certificate expiry and 24-hour uptime from each service card. It keeps card links and the separate dashboard-wide summary available. The Hide status preference is saved per browser.
 
 ## Edit Mode and configuration tools
 

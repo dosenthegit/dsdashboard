@@ -1,6 +1,6 @@
 {
   "name": "dashboard-production-final",
-  "version": "4.2.8",
+  "version": "4.2.9",
   "private": true,
   "description": "Self-hosted service dashboard with live health checks, history, icons, backups and optional private view",
   "scripts": {

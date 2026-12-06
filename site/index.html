@@ -81,8 +81,14 @@
         <button id="favoritesFilter" type="button" class="button button-secondary" title="Show saved favorites">★ Favorites</button>
         <label class="control-label layout-scale-control" for="layoutScale">Layout scale
             <span class="layout-scale-field">
-                <input id="layoutScale" type="range" min="50" max="150" step="1" value="100" aria-label="Layout scale" aria-valuetext="100 percent">
+                <input id="layoutScale" type="range" min="25" max="150" step="1" value="100" aria-label="Layout scale" aria-valuetext="100 percent">
                 <output id="layoutScaleValue" for="layoutScale">100%</output>
+            </span>
+        </label>
+        <label class="control-label layout-scale-control font-size-control" for="cardFontSize">Font size
+            <span class="layout-scale-field">
+                <input id="cardFontSize" type="range" min="80" max="180" step="1" value="130" aria-label="Card font size" aria-valuetext="130 percent">
+                <output id="cardFontSizeValue" for="cardFontSize">130%</output>
             </span>
         </label>
         <label class="view-checkbox" title="Hide card status, response time, TLS expiry and uptime"><input type="checkbox" id="hideServiceStatus"> Hide status</label>

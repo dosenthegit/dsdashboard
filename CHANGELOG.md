@@ -1,3 +1,15 @@
+# Changelog
+
+## 4.2.9 – Independent card font size slider
+
+- Add a dedicated **Font size** slider (80–180%, default 130%) beside Layout scale.
+- Increase service-card title, description, response time, TLS-expiry, uptime and status text by default for readability.
+- Separate text sizing from the **25–150%** Layout scale so compact cards can still use readable fonts; icon sizing and card spacing remain controlled by Layout scale.
+- Extend the layout slider minimum from 50% to **25%**, including CSS grid column floors, card minimum height and compact-mode edit controls (not just the HTML input range). Values at 50–150% retain their existing behavior.
+- Apply changes instantly, persist the font size per browser in `localStorage`, and preserve existing layout preferences and `config.json`.
+- Recalculate cross-section card-row alignment after changing fonts; retain Hide status, responsive layouts and all existing features.
+- Extend UI regression coverage for font size range, independence, persistence, mobile/desktop layouts, overflow and Hide status.
+
 ## 4.2.8 – Continuous layout scale
 
 - Replaced Compact / Normal / Large with a live **Layout scale** slider (50–150%, 1% increments), with a true minimum smaller than Compact.
@@ -7,7 +19,6 @@
 - Expanded browser regressions to verify that 50% cards are smaller than former Compact (75%), live slider movement, persistence, legacy migration and responsive extremes.
 - **Hide status** now hides status labels/dots, response time, TLS expiry and 24-hour uptime on service cards, neutralizes status-colored card borders and recalculates aligned card rows; dashboard-wide totals remain visible.
 
-# Changelog
 
 ## 4.2.7 — Adaptive responsive interface
 

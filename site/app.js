@@ -5,8 +5,19 @@
     const SECTION_GAP_PX = 18;
     const SECTION_MIN_WIDTH_PX = 280;
     const SECTION_MIN_PERCENT = 5;
-    const LAYOUT_SCALE_MIN = 50;
+    const LAYOUT_SCALE_MIN = 25;
     const LAYOUT_SCALE_MAX = 150;
+    const CARD_FONT_MIN = 80;
+    const CARD_FONT_MAX = 180;
+    const CARD_FONT_DEFAULT = 130; // More readable service titles, descriptions, metrics and status by default.
+
+    function normalizeCardFontSize(value) {
+        if (value === null || value === undefined || value === "") return CARD_FONT_DEFAULT;
+        const parsed = Number(value);
+        return Number.isFinite(parsed)
+            ? Math.min(CARD_FONT_MAX, Math.max(CARD_FONT_MIN, Math.round(parsed)))
+            : CARD_FONT_DEFAULT;
+    }
 
     function normalizeLayoutScale(value) {
         if (value === null || value === undefined || value === "") return 100;
@@ -308,6 +319,7 @@
         search: "",
         filter: "all",
         layoutScale: savedLayoutScale(),
+        cardFontSize: normalizeCardFontSize(localStorage.getItem("dashboard-card-font-size")),
         hideStatus: localStorage.getItem("dashboard-hide-status") === "true",
         favorites: new Set(readStoredArray("dashboard-favorites")),
         editMode: false,
@@ -380,6 +392,12 @@
     function applyViewPreferences() {
         state.layoutScale = normalizeLayoutScale(state.layoutScale);
         document.body.style.setProperty("--layout-scale", String(state.layoutScale / 100));
+        document.body.classList.toggle("ultra-compact-layout", state.layoutScale < 50);
+        state.cardFontSize = normalizeCardFontSize(state.cardFontSize);
+        document.body.style.setProperty("--card-font-scale", String(state.cardFontSize / 100));
+        elements.cardFontSize.value = String(state.cardFontSize);
+        elements.cardFontSizeValue.textContent = `${state.cardFontSize}%`;
+        elements.cardFontSize.setAttribute("aria-valuetext", `${state.cardFontSize} percent`);
         document.body.classList.toggle("hide-service-status", state.hideStatus);
         elements.layoutScale.value = String(state.layoutScale);
         elements.layoutScaleValue.textContent = `${state.layoutScale}%`;
@@ -414,6 +432,8 @@
         elements.favoritesFilter = document.getElementById("favoritesFilter");
         elements.layoutScale = document.getElementById("layoutScale");
         elements.layoutScaleValue = document.getElementById("layoutScaleValue");
+        elements.cardFontSize = document.getElementById("cardFontSize");
+        elements.cardFontSizeValue = document.getElementById("cardFontSizeValue");
         elements.hideStatus = document.getElementById("hideServiceStatus");
         elements.summaryNote = document.getElementById("summaryNote");
         elements.statsGrid = document.getElementById("statsGrid");
@@ -476,6 +496,15 @@
         elements.layoutScale.addEventListener("input", () => {
             state.layoutScale = normalizeLayoutScale(elements.layoutScale.value);
             localStorage.setItem("dashboard-layout-scale", String(state.layoutScale));
+            applyViewPreferences();
+            alignSectionRows();
+        });
+        // This is a separate, per-browser typography preference. It changes
+        // only service-card copy (title, description, metrics and status),
+        // never the saved section percentages or the icon/layout scale.
+        elements.cardFontSize.addEventListener("input", () => {
+            state.cardFontSize = normalizeCardFontSize(elements.cardFontSize.value);
+            localStorage.setItem("dashboard-card-font-size", String(state.cardFontSize));
             applyViewPreferences();
             alignSectionRows();
         });

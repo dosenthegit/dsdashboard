@@ -111,6 +111,10 @@ async function main() {
         await cdp.eval(`document.querySelector('#layoutScale').value='85'; document.querySelector('#layoutScale').dispatchEvent(new Event('input', { bubbles: true }))`);
         assert.equal(await cdp.eval(`document.querySelector('#layoutScaleValue').textContent`), '85%');
         assert.equal(await cdp.eval(`localStorage.getItem('dashboard-layout-scale')`), '85');
+        assert.equal(await cdp.eval(`document.querySelector('#cardFontSize').value`), '130');
+        await cdp.eval(`document.querySelector('#cardFontSize').value='150'; document.querySelector('#cardFontSize').dispatchEvent(new Event('input', { bubbles: true }))`);
+        assert.equal(await cdp.eval(`document.querySelector('#cardFontSizeValue').textContent`), '150%');
+        assert.equal(await cdp.eval(`localStorage.getItem('dashboard-card-font-size')`), '150');
         await cdp.eval(`document.querySelector('.service-card-actions button[title="Health history"]').click()`);
         assert.equal(await cdp.eval(`document.querySelector('.history-modal')?.textContent.includes('24h:')`), true);
         await cdp.eval(`document.querySelector('.history-modal button').click()`);
@@ -128,7 +132,9 @@ async function main() {
         assert.equal(session, "tcp");
         await cdp.call("Page.reload", { ignoreCache: true });
         await waitUntil(async () => cdp.eval(`document.querySelector('#servicesCount')?.textContent === '3' && document.querySelectorAll('.service-card').length === 3`), "reload after saved edit");
-        console.log("✓ Login, edit form, icons, save and reload");
+        assert.equal(await cdp.eval(`document.querySelector('#cardFontSize').value`), '150', 'font size persists after reload');
+        assert.equal(await cdp.eval(`document.querySelector('#cardFontSizeValue').textContent`), '150%');
+        console.log("✓ Login, edit form, icons, font-size persistence, save and reload");
         await cdp.eval(`document.querySelector('#editModeButton').click()`);
         await waitUntil(async () => cdp.eval(`document.body.classList.contains('edit-mode')`), "edit mode after reload");
         await cdp.eval(String.raw`(() => {

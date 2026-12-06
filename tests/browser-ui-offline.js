@@ -86,10 +86,14 @@ async function main() {
         // current slider value must then persist independently of old presets.
         assert.equal(await cdp.eval(`document.querySelector('#layoutScale').value`), '135');
         assert.equal(await cdp.eval(`document.querySelector('#layoutScaleValue').textContent`), '135%');
+        assert.equal(await cdp.eval(`document.querySelector('#cardFontSize').value`), '130', 'new installs default to larger text');
+        assert.equal(await cdp.eval(`document.querySelector('#cardFontSizeValue').textContent`), '130%');
+        assert.equal(await cdp.eval(`Number(getComputedStyle(document.body).getPropertyValue('--card-font-scale'))`), 1.3);
+        assert.equal(await cdp.eval(`localStorage.getItem('dashboard-card-font-size')`), null, 'initial font setting should be a default, not a forced write');
         await cdp.eval(`(() => {const e=document.querySelector('#layoutScale');e.value='100';e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
         assert.equal(await cdp.eval(`localStorage.getItem('dashboard-layout-scale')`), '100');
         const liveScaleMeasurements=[];
-        for (const scale of [50, 75, 84, 100, 117, 150]) {
+        for (const scale of [25, 30, 40, 50, 75, 84, 100, 117, 150]) {
             await cdp.eval(`(() => {const e=document.querySelector('#layoutScale');e.value=${scale};e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
             await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
             const measurement=await cdp.eval(`(() => ({
@@ -111,18 +115,89 @@ async function main() {
         }
         for (let i=1;i<liveScaleMeasurements.length;i++) {
             const a=liveScaleMeasurements[i-1],b=liveScaleMeasurements[i];
-            assert.ok(b.title>a.title && b.icon>a.icon && b.minHeight>a.minHeight,
-                'slider must smoothly grow title, icon and card height: '+JSON.stringify(liveScaleMeasurements));
+            assert.ok(b.icon>a.icon && b.minHeight>a.minHeight && Math.abs(b.title-a.title)<0.02,
+                'layout slider must change card dimensions and icons, without overriding font choice: '+JSON.stringify(liveScaleMeasurements));
         }
         // The new minimum must be materially smaller than legacy Compact (75%).
-        const minimum = liveScaleMeasurements[0], legacyCompact = liveScaleMeasurements[1];
-        assert.equal(minimum.scale, 50);
+        const minimum = liveScaleMeasurements[0], previousMinimum = liveScaleMeasurements[3], legacyCompact = liveScaleMeasurements[4];
+        assert.equal(minimum.scale, 25);
+        assert.equal(previousMinimum.scale, 50);
         assert.equal(legacyCompact.scale, 75);
-        assert.ok(minimum.minHeight < legacyCompact.minHeight - 20 &&
-                  minimum.icon < legacyCompact.icon - 8 &&
-                  minimum.title < legacyCompact.title,
-            '50% must look substantially smaller than legacy Compact: '+JSON.stringify(liveScaleMeasurements));
+        assert.ok(minimum.minHeight < previousMinimum.minHeight - 20 &&
+                  minimum.icon < previousMinimum.icon - 8 &&
+                  minimum.minHeight < legacyCompact.minHeight - 35,
+            '25% must really make cards/icons smaller than 50% and former Compact: '+JSON.stringify(liveScaleMeasurements));
+        assert.equal(await cdp.eval(`document.querySelector('#layoutScale').min`), '25');
         await cdp.eval(`(() => {const e=document.querySelector('#layoutScale');e.value='100';e.dispatchEvent(new Event('input'));})()`);
+
+        // Independent, live font size slider. New default raises the small
+        // metrics/caption/status text rather than shrinking it with Layout scale.
+        const defaultFonts=await cdp.eval(`(() => ({
+            title:parseFloat(getComputedStyle(document.querySelector('.card-title')).fontSize),
+            description:parseFloat(getComputedStyle(document.querySelector('.card-description')).fontSize),
+            metrics:parseFloat(getComputedStyle(document.querySelector('.service-metrics')).fontSize),
+            status:parseFloat(getComputedStyle(document.querySelector('.card-footer .status')).fontSize)
+        }))()`);
+        assert.ok(defaultFonts.title>18 && defaultFonts.description>15 && defaultFonts.metrics>14 && defaultFonts.status>15,
+            'default font size must be increased, including response/TLS/uptime: '+JSON.stringify(defaultFonts));
+        const fontSizes=[];
+        for (const fontSize of [80,95,115,130,155,180]) {
+            await cdp.eval(`(() => {const el=document.querySelector('#cardFontSize');el.value=${fontSize};el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+            await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+            const item=await cdp.eval(`(() => ({
+                value:Number(document.querySelector('#cardFontSize').value),
+                label:document.querySelector('#cardFontSizeValue').textContent,
+                aria:document.querySelector('#cardFontSize').getAttribute('aria-valuetext'),
+                stored:localStorage.getItem('dashboard-card-font-size'),
+                css:Number(getComputedStyle(document.body).getPropertyValue('--card-font-scale')),
+                title:parseFloat(getComputedStyle(document.querySelector('.card-title')).fontSize),
+                description:parseFloat(getComputedStyle(document.querySelector('.card-description')).fontSize),
+                metrics:parseFloat(getComputedStyle(document.querySelector('.service-metrics')).fontSize),
+                status:parseFloat(getComputedStyle(document.querySelector('.card-footer .status')).fontSize),
+                icon:document.querySelector('.service-card .card-icon').getBoundingClientRect().width,
+                minHeight:parseFloat(getComputedStyle(document.querySelector('.service-card')).minHeight),
+                layout:document.querySelector('#layoutScale').value
+            }))()`);
+            assert.equal(item.value,fontSize);
+            assert.equal(item.label,fontSize+'%');
+            assert.equal(item.aria,fontSize+' percent');
+            assert.equal(item.stored,String(fontSize));
+            assert.equal(item.css,fontSize/100);
+            assert.equal(item.layout,'100');
+            fontSizes.push(item);
+        }
+        for (let i=1;i<fontSizes.length;i++) {
+            const a=fontSizes[i-1],b=fontSizes[i];
+            for (const type of ['title','description','metrics','status']) {
+                assert.ok(b[type]>a[type]+0.1,
+                    `font size slider must continuously grow ${type}: ${JSON.stringify(fontSizes)}`);
+            }
+            assert.ok(Math.abs(a.icon-b.icon)<0.1 && Math.abs(a.minHeight-b.minHeight)<0.1,
+                'font size slider must not change icon size or card min-height: '+JSON.stringify(fontSizes));
+        }
+        // Both controls must be independently adjustable, including an extra
+        // extra-compact 25% layout where a user still needs readable metrics.
+        await cdp.eval(`(() => {const e=document.querySelector('#cardFontSize');e.value='155';e.dispatchEvent(new Event('input'));})()`);
+        const independent=[];
+        for (const layout of [25,50,100,150]) {
+            await cdp.eval(`(() => {const e=document.querySelector('#layoutScale');e.value=${layout};e.dispatchEvent(new Event('input'));})()`);
+            independent.push(await cdp.eval(`(() => ({
+                title:parseFloat(getComputedStyle(document.querySelector('.card-title')).fontSize),
+                metrics:parseFloat(getComputedStyle(document.querySelector('.service-metrics')).fontSize),
+                icon:document.querySelector('.service-card .card-icon').getBoundingClientRect().width,
+                layout:document.querySelector('#layoutScale').value,
+                font:document.querySelector('#cardFontSize').value
+            }))()`));
+        }
+        assert.ok(independent.every(x => x.font==='155') && independent[0].icon<independent[2].icon,
+            'font size should survive layout changes: '+JSON.stringify(independent));
+        assert.ok(independent.every(x => Math.abs(x.title-independent[0].title)<0.05 && Math.abs(x.metrics-independent[0].metrics)<0.05),
+            'layout scale must not change independently chosen text sizes: '+JSON.stringify(independent));
+        await cdp.eval(`(() => {
+            let e=document.querySelector('#layoutScale');e.value='100';e.dispatchEvent(new Event('input'));
+            e=document.querySelector('#cardFontSize');e.value='130';e.dispatchEvent(new Event('input'));
+        })()`);
+        assert.equal(await cdp.eval(`localStorage.getItem('dashboard-card-font-size')`),'130');
         // Hide status means hide current state AND response time, TLS expiry and uptime.
         const baselineStatus = await cdp.eval(`(() => ({
             metrics:document.querySelector('.service-metrics')?.textContent,
@@ -374,7 +449,7 @@ async function main() {
             section.append(grid); document.body.append(section);
             const original=document.querySelector('#dashboard .service-card');
             const rows=[];
-            for (const scale of [50,75,100,150]) {
+            for (const scale of [25,35,50,75,100,150]) {
                 const input=document.querySelector('#layoutScale');
                 input.value=String(scale);
                 input.dispatchEvent(new Event('input'));
@@ -407,6 +482,11 @@ async function main() {
             assert.ok(sample.crowded>0 && sample.crowded<=sample.available && !sample.narrowOverflow,
                 `Crowded/narrow layout must not overflow (${sample.scale}): ${JSON.stringify(sample)}`);
         }
+
+        const ultraCardWidth = fluidCardWidths.find(row=>row.scale===25);
+        const formerMinimumCardWidth = fluidCardWidths.find(row=>row.scale===50);
+        assert.ok(ultraCardWidth.crowded < formerMinimumCardWidth.crowded - 15,
+            '25% layout must actually allow significantly narrower service cards than 50%: '+JSON.stringify(fluidCardWidths));
 
         // V4.2.3 regression: two side-by-side sections with 6 versus 7 cards
         // must give every card an equal height and align corresponding rows.
@@ -444,7 +524,7 @@ async function main() {
             const p = await rowParity();
             return p.counts.join(',') === '6,7' && p.cardRows.every(g=>g.trackHeight.endsWith('px'));
         }, 'six versus seven service rows aligned');
-        for (const scale of [50,75,100,150]) {
+        for (const scale of [25,35,50,75,100,150]) {
             await cdp.eval(`(() => {
                 const control=document.querySelector('#layoutScale');
                 control.value=${scale};
@@ -455,6 +535,13 @@ async function main() {
                 return p.cardRows.every(g => g.trackHeight.endsWith('px'));
             }, `synchronized ${scale}% service rows`);
             const parity = await rowParity();
+            if (scale === 25 && process.env.DASHBOARD_LAYOUT_25_SCREENSHOT) {
+                await cdp.eval(`(() => {const e=document.querySelector('#cardFontSize');e.value='80';e.dispatchEvent(new Event('input'));})()`);
+                await cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+                const shot=await cdp.call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});
+                fs.writeFileSync(process.env.DASHBOARD_LAYOUT_25_SCREENSHOT,Buffer.from(shot.data,'base64'));
+                await cdp.eval(`(() => {const e=document.querySelector('#cardFontSize');e.value='130';e.dispatchEvent(new Event('input'));})()`);
+            }
             if (scale === 100 && process.env.DASHBOARD_CARD_ROWS_SCREENSHOT) {
                 const shot = await cdp.call('Page.captureScreenshot', {format:'png', captureBeyondViewport:true});
                 fs.writeFileSync(process.env.DASHBOARD_CARD_ROWS_SCREENSHOT, Buffer.from(shot.data, 'base64'));
@@ -692,17 +779,55 @@ async function main() {
                     `bottom alignment broken at ${width}: ${JSON.stringify(layout)}`);
             }
             if ([390,3440].includes(width)) {
-                for (const scale of [50,150,100]) {
+                for (const scale of [25,50,150,100]) {
                     await cdp.eval(`(() => {const e=document.querySelector('#layoutScale'); e.value=${scale};e.dispatchEvent(new Event('input'));})()`);
                     await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
                     const modeLayout=await cdp.eval(`(() => ({
                         outside:document.documentElement.scrollWidth>document.documentElement.clientWidth+2,
-                        negative:[...document.querySelectorAll('.service-card')].some(card=>card.getBoundingClientRect().width<120),
+                        negative:[...document.querySelectorAll('.service-card')].some(card=>card.getBoundingClientRect().width<(${scale}===25?110:120)),
                         widths:[...document.querySelectorAll('.dashboard-section')].map(section=>section.getBoundingClientRect().width)
                     }))()`);
                     assert.ok(!modeLayout.outside && !modeLayout.negative,
                         `layout ${scale}% overflows at ${width}: ${JSON.stringify(modeLayout)}`);
                 }
+            }
+            if ([390,1440,3440].includes(width)) {
+                // Font scaling must remain readable and responsive at both
+                // extremes of the independent layout slider. In particular,
+                // increasing text must not clip metrics or cause sideways scroll.
+                for (const layout of [25,50,100,150]) {
+                    for (const font of [80,130,180]) {
+                        await cdp.eval(`(() => {
+                            let el=document.querySelector('#layoutScale');el.value=${layout};el.dispatchEvent(new Event('input'));
+                            el=document.querySelector('#cardFontSize');el.value=${font};el.dispatchEvent(new Event('input'));
+                        })()`);
+                        await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+                        const geometry=await cdp.eval(`(() => ({
+                            bodyOverflow:document.documentElement.scrollWidth>document.documentElement.clientWidth+2,
+                            // Scroll sizes include the decorative ::after glow outside the tile.
+                            // Inspect actual text blocks to detect clipping instead.
+                            contentOverflow:[...document.querySelectorAll('.service-card')].some(card=>{
+                                const bounds=card.getBoundingClientRect();
+                                return [...card.querySelectorAll('.card-title,.card-description,.service-metrics,.card-footer .status')].some(node=>{
+                                    const rect=node.getBoundingClientRect();
+                                    return rect.left<bounds.left-2 || rect.right>bounds.right+2 || rect.top<bounds.top-2 || rect.bottom>bounds.bottom+2;
+                                });
+                            }),
+                            fonts:[...document.querySelectorAll('.service-card .service-metrics')].map(e=>parseFloat(getComputedStyle(e).fontSize)),
+                            visibleMetrics:[...document.querySelectorAll('.service-card .service-metrics')].every(e=>getComputedStyle(e).display!=='none'),
+                            sections:[...document.querySelectorAll('.dashboard-section')].map(e=>e.getBoundingClientRect().width)
+                        }))()`);
+                        assert.ok(!geometry.bodyOverflow && !geometry.contentOverflow && geometry.visibleMetrics,
+                            `font ${font}%, layout ${layout}%, viewport ${width}px: ${JSON.stringify(geometry)}`);
+                        assert.ok(geometry.fonts.length>0 && geometry.fonts.every(x=>x>=11),
+                            `font metrics unreadable at ${width}px: ${JSON.stringify(geometry)}`);
+                    }
+                }
+                await cdp.eval(`(() => {
+                    let e=document.querySelector('#layoutScale');e.value='100';e.dispatchEvent(new Event('input'));
+                    e=document.querySelector('#cardFontSize');e.value='130';e.dispatchEvent(new Event('input'));
+                })()`);
+                await cdp.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
             }
             if (process.env.DASHBOARD_RESPONSIVE_SCREENSHOT_DIR && [390,1440,3440].includes(width)) {
                 const screenshot = await cdp.call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
@@ -716,7 +841,7 @@ async function main() {
         const editModeWidths=await cdp.eval(`window.__mockApi.config.sections.map(s=>s.widthPercent)`);
         assert.deepEqual(editModeWidths,savedWidths);
         assert.deepEqual(cdp.exceptions, []);
-        console.log("Offline Chromium UI test passed: live 50–150% layout scale (including legacy preference migration), UX/favicons/security flows and responsive 360–3840px viewport, zoom-equivalent DPR, card alignment and saved section-width preservation.");
+        console.log("Offline Chromium UI test passed: independent 25–150% layout and 80–180% font size sliders, enlarged default card text/metrics, legacy preference migration, hide status, favicon/security flows, responsive 360–3840px viewports, card alignment and saved section widths.");
     } finally {
         if (cdp) cdp.close();
         browser.kill('SIGTERM');
