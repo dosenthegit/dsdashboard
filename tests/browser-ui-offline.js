@@ -159,15 +159,85 @@ async function main() {
         await cdp.eval(`document.querySelector('#searchEngineMenu [aria-checked="true"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}))`);
         assert.equal(await cdp.eval(`document.querySelector('#searchEngineMenu').classList.contains('hidden')`),true,
             'Tab must close the popup and permit normal keyboard navigation');
-        const formTest=await cdp.eval(`(() => {
-            const f=document.querySelector('#webSearchForm');
-            const input=document.querySelector('#searchInput');
-            input.value='';const e1=new Event('submit',{bubbles:true,cancelable:true});f.dispatchEvent(e1);
-            input.value='hello';const e2=new Event('submit',{bubbles:true,cancelable:true});f.dispatchEvent(e2);
-            return {emptyPrevented:e1.defaultPrevented,queryPrevented:e2.defaultPrevented};
+        // Intercept real form submit events in Chromium. They must open fully
+        // encoded results URLs; merely checking the selected form action missed
+        // the issue where a provider showed its homepage and needed another Enter.
+        const searchSubmissions = await cdp.eval(`(() => {
+            const form = document.querySelector('#webSearchForm');
+            const input = document.querySelector('#searchInput');
+            const originalOpen = window.open;
+            const launches = [];
+            window.open = (url, target, features) => {
+                launches.push({url, target, features});
+                return null;
+            };
+            try {
+                input.value = '   ';
+                const blank = new Event('submit', {bubbles:true,cancelable:true});
+                form.dispatchEvent(blank);
+                const blankPrevented = blank.defaultPrevented;
+                const values = ['  Proxmox backup & TLS 89d / Malm\u00f6?  ', ' "quoted phrase" '];
+                for (const id of ['google','bing','duckduckgo','yahoo','brave','ecosia','startpage','qwant']) {
+                    document.querySelector('#searchEngineButton').click();
+                    document.querySelector('#searchEngineMenu [data-engine="' + id + '"]').click();
+                    input.value = values[0];
+                    const submit = new Event('submit', {bubbles:true,cancelable:true});
+                    form.dispatchEvent(submit);
+                    launches[launches.length - 1].id = id;
+                    launches[launches.length - 1].prevented = submit.defaultPrevented;
+                }
+                input.value = values[1];
+                const quoted = new Event('submit', {bubbles:true,cancelable:true});
+                form.dispatchEvent(quoted);
+                return {blankPrevented, launches, quotedPrevented: quoted.defaultPrevented};
+            } finally {
+                window.open = originalOpen;
+            }
         })()`);
-        assert.equal(formTest.emptyPrevented,true, 'blank searches should not navigate');
-        assert.equal(formTest.queryPrevented,false, 'nonempty searches should be submitted');
+        assert.equal(searchSubmissions.blankPrevented, true, 'empty searches must not open a tab');
+        assert.equal(searchSubmissions.launches.length, 9, 'one complete results URL per nonempty submission');
+        const expectedQuery = 'Proxmox backup & TLS 89d / Malm\u00f6?';
+        for (const [index, [id, name, url, param]] of expectedEngines.entries()) {
+            const opened = searchSubmissions.launches[index];
+            const destination = new URL(opened.url);
+            assert.equal(opened.id, id);
+            assert.equal(opened.target, '_blank');
+            assert.match(opened.features, /noopener/);
+            assert.match(opened.features, /noreferrer/);
+            assert.equal(opened.prevented, true, 'native unparameterized form submit must be prevented');
+            assert.equal(destination.origin + destination.pathname, url, `${id} must use a results endpoint`);
+            assert.equal(destination.searchParams.get(param), expectedQuery, `${id} must include the complete decoded search term`);
+            assert.equal([...destination.searchParams.keys()].filter(key => key === param).length, 1, 'query must not be duplicated');
+            if (id === 'duckduckgo') assert.equal(destination.searchParams.get('ia'), 'web');
+            if (id === 'qwant') assert.equal(destination.searchParams.get('t'), 'web');
+        }
+        assert.equal(searchSubmissions.quotedPrevented, true);
+        assert.equal(new URL(searchSubmissions.launches[8].url).searchParams.get('q'), '"quoted phrase"');
+        // Also exercise a real keyboard Enter in the search input through CDP.
+        await cdp.eval(`(() => {
+            window.__searchKeyboardOpens = [];
+            window.__searchKeyboardOriginalOpen = window.open;
+            window.open = (url, target, features) => {
+                window.__searchKeyboardOpens.push({url, target, features});
+                return null;
+            };
+            const input = document.querySelector('#searchInput');
+            input.value = 'keyboard enter verification';
+            input.focus();
+        })()`);
+        await cdp.call('Input.dispatchKeyEvent', {type:'keyDown',key:'Enter',code:'Enter',text:'\r',unmodifiedText:'\r',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+        await cdp.call('Input.dispatchKeyEvent', {type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+        const keyboardSubmissions = await cdp.eval(`(() => {
+            const submitted = window.__searchKeyboardOpens;
+            window.open = window.__searchKeyboardOriginalOpen;
+            delete window.__searchKeyboardOriginalOpen;
+            delete window.__searchKeyboardOpens;
+            return submitted;
+        })()`);
+        assert.equal(keyboardSubmissions.length,1, 'pressing Enter must launch exactly one direct result URL');
+        assert.equal(new URL(keyboardSubmissions[0].url).searchParams.get('q'), 'keyboard enter verification');
+        assert.equal(new URL(keyboardSubmissions[0].url).searchParams.get('t'), 'web');
+        console.log('Search submissions open the full results URL for all eight engines with URL-safe Unicode, special characters and Enter-key interaction');
         console.log('✓ Switchable web search, fixed engine destinations, persisted choice, keyboard menu and consolidated Last check');
         // Old localStorage layouts migrate without changing config.json. A
         // current slider value must then persist independently of old presets.
@@ -408,6 +478,20 @@ async function main() {
         await waitUntil(async () => cdp.eval(`document.body.classList.contains('edit-mode') && !!document.querySelector('#newHostCheckPort')`), "offline edit mode");
         assert.equal(await cdp.eval(`document.querySelector('#searchEngineHint').classList.contains('hidden')`),false,
             'Show discreet search engine hint in Edit Mode');
+        const desktopHintLayout = await cdp.eval(`(() => {
+            const hint=document.querySelector('#searchEngineHint').getBoundingClientRect();
+            const input=document.querySelector('#webSearchForm').getBoundingClientRect();
+            const menu=document.querySelector('#searchEngineMenu').parentElement.getBoundingClientRect();
+            return {right:hint.right, left:input.left, vCenter:Math.abs((hint.top+hint.bottom)/2-(input.top+input.bottom)/2),
+                menuLeft:menu.left, inputWidth:input.width, docWidth:document.documentElement.scrollWidth, viewport:innerWidth};
+        })()`);
+        assert.ok(desktopHintLayout.right + 4 <= desktopHintLayout.left,
+            `Edit Mode tip should be left of the search field: ${JSON.stringify(desktopHintLayout)}`);
+        assert.ok(desktopHintLayout.vCenter < 8, `Edit Mode hint should be vertically centered: ${JSON.stringify(desktopHintLayout)}`);
+        assert.ok(desktopHintLayout.inputWidth >= 350, `Search field must remain usable: ${JSON.stringify(desktopHintLayout)}`);
+        assert.ok(desktopHintLayout.docWidth <= desktopHintLayout.viewport + 1,
+            `Tip must not cause horizontal overflow: ${JSON.stringify(desktopHintLayout)}`);
+        console.log('Edit Mode search hint is aligned left of the search input on desktop');
         if (process.env.DASHBOARD_SEARCH_HINT_SCREENSHOT) {
             const shot=await cdp.call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
             fs.writeFileSync(process.env.DASHBOARD_SEARCH_HINT_SCREENSHOT,Buffer.from(shot.data,'base64'));
@@ -862,6 +946,17 @@ async function main() {
         // On mobile the editor remains a bounded centered popup.
         await cdp.eval(`document.querySelector('#editModeButton').click()`);
         await waitUntil(async () => cdp.eval(`document.body.classList.contains('edit-mode')`),'reopen edit on mobile');
+        const mobileHintLayout = await cdp.eval(`(() => {
+            const hint=document.querySelector('#searchEngineHint').getBoundingClientRect();
+            const form=document.querySelector('#webSearchForm').getBoundingClientRect();
+            return {left:hint.left, formLeft:form.left, bottom:hint.bottom, formTop:form.top,
+                formWidth:form.width, scroll:document.documentElement.scrollWidth, viewport:innerWidth};
+        })()`);
+        assert.ok(mobileHintLayout.bottom + 2 <= mobileHintLayout.formTop &&
+            Math.abs(mobileHintLayout.left-mobileHintLayout.formLeft) < 2 &&
+            mobileHintLayout.formWidth > mobileHintLayout.viewport * 0.8 &&
+            mobileHintLayout.scroll <= mobileHintLayout.viewport + 2,
+            `Mobile search hint must be left-aligned above an unhindered search field: ${JSON.stringify(mobileHintLayout)}`);
         await cdp.eval(`if (document.querySelector('#editSidebar').classList.contains('hidden')) document.querySelector('#editSidebarToggle').click()`);
         const mobileDrawer = await cdp.eval(`(() => {
             const rect=document.querySelector('#editSidebar').getBoundingClientRect();

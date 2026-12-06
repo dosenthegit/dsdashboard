@@ -11,7 +11,9 @@
     const CARD_FONT_MAX = 180;
     const CARD_FONT_DEFAULT = 130; // Initial sizes preserve the current V4.2.10 card typography.
     // Whitelisted HTTPS endpoints only: never accept a user-supplied URL as a search destination.
-    // Search engine selection changes the client-side form action, not the dashboard backend.
+    // Search destinations and query parameter names are fixed, trusted HTTPS constants.
+    // Build the full search-result URL before opening a new tab; do not rely on
+    // the provider homepage handling a generic form submission.
     const SEARCH_ENGINES = Object.freeze([
         { id: "google", name: "Google", url: "https://www.google.com/search", param: "q", mark: "G" },
         { id: "bing", name: "Bing", url: "https://www.bing.com/search", param: "q", mark: "b" },
@@ -24,6 +26,16 @@
     ]);
     function normalizeSearchEngine(value) {
         return SEARCH_ENGINES.some(engine => engine.id === value) ? value : "google";
+    }
+
+    function buildSearchResultUrl(engine, query) {
+        // Static allowlisted URLs only, with the entire query URL-encoded by
+        // URLSearchParams. The search term can never become a destination URL.
+        const destination = new URL(engine.url);
+        destination.searchParams.set(engine.param, query.trim());
+        if (engine.id === "duckduckgo") destination.searchParams.set("ia", "web");
+        if (engine.id === "qwant") destination.searchParams.set("t", "web");
+        return destination.href;
     }
 
 
@@ -601,7 +613,13 @@
                 !elements.searchEngineButton.contains(event.target)) closeSearchEngineMenu();
         });
         elements.webSearchForm.addEventListener("submit", event => {
-            if (!elements.webSearchInput.value.trim()) event.preventDefault();
+            // Every provider gets the exact results URL, not an intermediate
+            // search homepage which may require a second Enter keypress.
+            event.preventDefault();
+            const query = elements.webSearchInput.value.trim();
+            if (!query) return;
+            const engine = SEARCH_ENGINES.find(option => option.id === state.searchEngine) || SEARCH_ENGINES[0];
+            window.open(buildSearchResultUrl(engine, query), "_blank", "noopener,noreferrer");
         });
     }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## V4.2.12 - Direct search-result navigation
+
+- Fixes web search behavior when a non-Google provider opens its homepage instead of showing the requested results: pressing Enter now constructs and opens an explicit results URL with the correct provider-specific query parameter.
+- Uses URLSearchParams for encoding special characters and Swedish text; explicitly selects web search on DuckDuckGo and Qwant.
+- Positions the Edit Mode tip to the left of the web search field on desktop and just above it on narrow screens, without reducing the mobile input width.
+- Keeps the existing eight providers, keyboard menu, local engine preference, separate font sliders and responsive layout unchanged.
+- Adds Chromium regression coverage for all eight providers' full submitted URLs, blank queries, and encoded search terms.
+
 ## V4.2.11 – Independent hostname and status/info font sizes
 
 - Add a dedicated **Hostname font size** slider (80–180%) to control only service-card names, independent of status/info typography and layout scale.

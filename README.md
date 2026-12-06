@@ -1,6 +1,6 @@
 # DSdashboard
 
-**Self-hosted service dashboard | Version 4.2.11 | Docker-ready**
+**Self-hosted service dashboard | Version 4.2.12 | Docker-ready**
 
 DSdashboard brings your services, bookmarks and infrastructure into one customizable dashboard. Organize cards into freely resizable sections, see service availability and certificate expiry at a glance, and manage everything through a password-protected editing interface.
 
@@ -22,7 +22,7 @@ DSdashboard brings your services, bookmarks and infrastructure into one customiz
 
 ## Web search engine selector
 
-Click the search engine logo at the left of the top search field to switch instantly between **Google, Bing, DuckDuckGo, Yahoo, Brave Search, Ecosia, Startpage and Qwant**. Type your query and press Enter to search with the selected engine in a new tab; no search terms are sent to the DSdashboard server. The choice is saved **in your browser** and persists when you reopen the dashboard, independently of dashboard layout or host settings. In **Edit Mode**, a subtle hint beside the field reminds editors that the logo is clickable. Keyboard users can move through the engine menu with arrow keys and close it with Escape.
+Click the search engine logo at the left of the top search field to switch instantly between **Google, Bing, DuckDuckGo, Yahoo, Brave Search, Ecosia, Startpage and Qwant**. Type your query and press Enter to open that engine's search results in a new tab. DSdashboard constructs a complete, URL-encoded search address for the selected provider instead of opening its homepage; no search terms are sent to the DSdashboard server. A provider may independently require a consent or anti-bot check. The choice is saved **in your browser** and persists when you reopen the dashboard, independently of dashboard layout or host settings. In **Edit Mode**, a subtle hint appears to the left of the search field on desktop (above the field on phones), reminding editors that the logo is clickable. Keyboard users can move through the engine menu with arrow keys and close it with Escape.
 
 The status-summary line below the four overview tiles includes **Warning**, **Unknown**, **Maintenance**, recorded-uptime context and **Last check** (the timestamp of the most recent monitoring cycle). No duplicate dashboard footer appears at the bottom of the page.
 

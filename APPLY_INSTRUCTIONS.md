@@ -1,6 +1,6 @@
-# DSdashboard V4.2.11 – Complete Git source release (independent hostname and status/info typography)
+# DSdashboard V4.2.12 – Complete Git source release (search results and hint layout fix)
 
-This package contains the complete application source, workflows, tests, current-version README and both documentation images. V4.2.11 adds a dedicated Hostname font size slider next to the existing Layout scale and Status/info font size sliders while retaining V4.2.10 search engine selection. It does NOT include a personal runtime dashboard configuration or operational monitoring data.
+This package contains the complete application source, workflows, tests, current-version README and both documentation images. V4.2.12 fixes direct search-result navigation for all eight selectable providers and places the Edit Mode tip to the left of the web search field on desktop (above it on narrow screens), preserving the existing three independent sliders and all other features. It does NOT include a personal runtime dashboard configuration or operational monitoring data.
 
 ## Commit to the public source repository
 
@@ -26,7 +26,7 @@ This package contains the complete application source, workflows, tests, current
 5. Commit and push only when the staged diff does not contain secrets or personal service URLs:
 
    ```bash
-   git commit -m "Release DSdashboard v4.2.11 - Independent hostname and status fonts"
+   git commit -m "Release DSdashboard v4.2.12 - Direct Search Results and Hint Layout"
    git push origin main
    ```
 
@@ -37,7 +37,7 @@ This package contains the complete application source, workflows, tests, current
 If you use Dockhand on the same host as the local image build, `compose.test.yaml` reuses the established test site/data volumes and port 8081. Build on that Docker host with:
 
 ```bash
-docker build -t dsdashboard:v4.2.11-test .
+docker build -t dsdashboard:v4.2.12-test .
 ```
 
 Then use `compose.test.yaml` and recreate the test stack. Your production volumes are not part of this source package.

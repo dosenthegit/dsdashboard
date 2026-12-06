@@ -104,11 +104,21 @@ body.light-theme .background-glow {
 }
 
 .web-search-container {
-    width: min(760px, 100%);
+    width: min(1060px, 100%);
     margin: 0 auto;
     position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(8px, 0.9vw, 16px);
     min-width: 0;
     z-index: 30;
+}
+.web-search-field {
+    position: relative;
+    flex: 0 1 760px;
+    max-width: 760px;
+    min-width: 0;
 }
 
 .google-search {
@@ -209,13 +219,14 @@ body.light-theme .search-engine-menu { background: #ffffff; }
 .search-engine-selected { margin-left: auto; color: var(--green); opacity: 0; }
 .search-engine-option[aria-checked="true"] .search-engine-selected { opacity: 1; }
 .search-engine-hint {
-    position: absolute;
-    right: 12px;
-    top: calc(100% + 4px);
+    position: static;
+    flex: 0 0 auto;
     font-size: 11px;
+    line-height: 1.4;
     color: var(--muted);
     pointer-events: none;
     white-space: nowrap;
+    text-align: right;
 }
 
 .google-search input {
@@ -1741,6 +1752,11 @@ body.ultra-compact-layout.edit-mode .service-card {
         --responsive-card-gap: 12px;
     }
     .hero { padding: 16px var(--responsive-page-gutter) 14px; }
+    /* On narrow screens the hint stays left-aligned, above the search input.
+       Keeping it beside the field would shrink the input below usable width. */
+    .web-search-container { flex-direction: column; align-items: stretch; gap: 7px; }
+    .web-search-field { flex: none; width: 100%; max-width: none; }
+    .search-engine-hint { align-self: flex-start; text-align: left; white-space: normal; }
     .hero h1 { font-size: clamp(26px, 6vw, 36px); }
     .hero-right .button { min-height: 44px; padding: 10px 12px; }
     .stats-grid { gap: 10px; padding-bottom: 14px; }
