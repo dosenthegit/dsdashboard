@@ -1357,7 +1357,7 @@
         if (Number.isFinite(detail.responseMs)) pieces.push(`${detail.responseMs}ms`);
         if (detail.tlsDaysRemaining !== undefined) pieces.push(`TLS ${detail.tlsDaysRemaining}d`);
         const uptime = state.history[item.id]?.["24h"]?.uptime;
-        if (uptime != null) pieces.push(`${uptime.toFixed(1)}% /24h`);
+        if (uptime != null) pieces.push(`${uptime.toFixed(1)}%`);
         metrics.textContent = pieces.join(" · ");
         if (pieces.length) content.append(metrics);
         card.append(content);

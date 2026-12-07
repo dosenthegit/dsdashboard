@@ -415,9 +415,12 @@ async function main() {
             status:document.querySelector('.card-footer .status')?.textContent,
             arrow:document.querySelector('.card-footer .card-arrow')?.textContent
         }))()`);
-        assert.ok(baselineStatus.metrics.includes('52ms') && baselineStatus.metrics.includes('TLS 89d') && baselineStatus.metrics.includes('100.0% /24h'),
+        assert.equal(baselineStatus.metrics, '52ms · TLS 89d · 100.0%',
             'test fixture must include response, TLS and uptime: '+JSON.stringify(baselineStatus));
         assert.ok(baselineStatus.status.includes('Online'));
+        // The dashboard-wide uptime period and detailed history remain 24h.
+        assert.equal(await cdp.eval(`document.querySelector('#uptimePercent')?.nextElementSibling?.textContent.includes('Uptime (24h)')`), true);
+        assert.equal(await cdp.eval(`document.querySelector('#summaryText')?.textContent.includes('last 24h of recorded checks')`), true);
         await cdp.eval(`(() => {const cb=document.querySelector('#hideServiceStatus');cb.checked=true;cb.dispatchEvent(new Event('change',{bubbles:true}));})()`);
         // The card border-color has a short CSS transition; test its final state.
         await sleep(220);

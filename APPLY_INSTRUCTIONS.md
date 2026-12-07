@@ -1,6 +1,6 @@
-# DSdashboard V4.2.12 – Complete Git source release (search results and hint layout fix)
+# DSdashboard V4.2.13 – Complete Git source release (uptime percentage-only display)
 
-This package contains the complete application source, workflows, tests, current-version README and both documentation images. V4.2.12 fixes direct search-result navigation for all eight selectable providers and places the Edit Mode tip to the left of the web search field on desktop (above it on narrow screens), preserving the existing three independent sliders and all other features. It does NOT include a personal runtime dashboard configuration or operational monitoring data.
+This package contains the complete application source, workflows, tests, current-version README and both documentation images. V4.2.13 removes the `/24h` suffix from per-service uptime metrics while preserving the 24-hour calculation, dashboard-wide uptime label, detailed history, and all existing V4.2.12 features. It does NOT include a personal runtime dashboard configuration or operational monitoring data.
 
 ## Commit to the public source repository
 
@@ -26,7 +26,7 @@ This package contains the complete application source, workflows, tests, current
 5. Commit and push only when the staged diff does not contain secrets or personal service URLs:
 
    ```bash
-   git commit -m "Release DSdashboard v4.2.12 - Direct Search Results and Hint Layout"
+   git commit -m "Release DSdashboard v4.2.13 - Simplified Card Uptime"
    git push origin main
    ```
 
@@ -37,7 +37,7 @@ This package contains the complete application source, workflows, tests, current
 If you use Dockhand on the same host as the local image build, `compose.test.yaml` reuses the established test site/data volumes and port 8081. Build on that Docker host with:
 
 ```bash
-docker build -t dsdashboard:v4.2.12-test .
+docker build -t dsdashboard:v4.2.13-test .
 ```
 
 Then use `compose.test.yaml` and recreate the test stack. Your production volumes are not part of this source package.

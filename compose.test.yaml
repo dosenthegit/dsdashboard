@@ -1,10 +1,10 @@
-# DSdashboard V4.2.12 - direct web search-result URLs and three independent layout/font sliders.
+# DSdashboard V4.2.13 - service-card uptime displays only the percentage (24h history unchanged).
 # First build the image on the SAME Docker host Dockhand uses:
-# docker build -t dsdashboard:v4.2.12-test /opt/dsdashboard-v4/dsdashboard-main
+# docker build -t dsdashboard:v4.2.13-test /opt/dsdashboard-v4/dsdashboard-main
 # Reuses the existing test volumes; production remains untouched.
 services:
   dsdashboard-v4-test:
-    image: dsdashboard:v4.2.12-test
+    image: dsdashboard:v4.2.13-test
     pull_policy: never
     container_name: dsdashboard-v4-test
     init: true

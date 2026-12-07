@@ -1,5 +1,11 @@
 # Changelog
 
+## V4.2.13 - Simplified uptime metrics on service cards
+
+- Display recorded 24-hour availability on service cards as a percentage only (for example `100.0%`, without `/24h`).
+- Keep the dashboard-wide **Uptime (24h)** label, 24-hour availability calculation, summary text and detailed 24h/7d/30d history unchanged.
+- Update the README example and Chromium regression coverage; preserve all other behavior and configuration.
+
 ## V4.2.12 - Direct search-result navigation
 
 - Fixes web search behavior when a non-Google provider opens its homepage instead of showing the requested results: pressing Enter now constructs and opens an explicit results URL with the correct provider-specific query parameter.
