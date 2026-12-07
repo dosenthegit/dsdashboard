@@ -818,6 +818,53 @@ async function main() {
         // Three non-standard widths also fit on the same row (no 25/50/75% presets).
         await cdp.eval(`(() => { const field=document.querySelector('#sideNewSectionTitle'); field.value='Storage'; field.closest('form').requestSubmit(); })()`);
         await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections.length === 3 && document.querySelectorAll('.dashboard-section').length === 3`), 'third section created');
+        // Regression: move an existing host into a newly created EMPTY section.
+        const emptyDropTarget = await cdp.eval(`(() => { const section = document.querySelectorAll('.dashboard-section')[2]; const grid = section.querySelector('.services-grid'); const s = section.getBoundingClientRect(); const g = grid.getBoundingClientRect(); return {items:window.__mockApi.config.sections[2].items.length, sectionHeight:s.height,gridHeight:g.height}; })()`);
+        assert.equal(emptyDropTarget.items, 0, 'new section must start empty');
+        console.log('Empty target geometry:', JSON.stringify(emptyDropTarget));
+        await cdp.eval(String.raw`(() => {
+            const transfer = new DataTransfer();
+            const handle = document.querySelector('.service-card[data-section-index="0"] .card-drag-handle');
+            handle.dispatchEvent(new DragEvent('dragstart', { bubbles:true, cancelable:true, dataTransfer:transfer }));
+            const emptySection = document.querySelectorAll('.dashboard-section')[2];
+            const accepted = emptySection.dispatchEvent(new DragEvent('dragover', { bubbles:true, cancelable:true, dataTransfer:transfer }));
+            window.__emptySectionDragoverAccepted = !accepted;
+            emptySection.dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer:transfer }));
+            handle.dispatchEvent(new DragEvent('dragend', { bubbles:true, cancelable:true, dataTransfer:transfer }));
+        })()`);
+        assert.equal(await cdp.eval(`window.__emptySectionDragoverAccepted`), true, 'empty section must accept host dragover');
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[2].items.length === 1`), 'host dropped into empty section');
+        // Move it back so all existing UI regression assertions keep their original fixtures.
+        await cdp.eval(String.raw`(() => {
+            const transfer=new DataTransfer();
+            const handle=document.querySelector('.service-card[data-section-index="2"] .card-drag-handle');
+            handle.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+            document.querySelectorAll('.dashboard-section')[0].dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+            handle.dispatchEvent(new DragEvent('dragend',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+        })()`);
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[2].items.length === 0`), 'host moved back to original section');
+        // The placeholder grid itself must also accept the internal drag, not just section whitespace.
+        await cdp.eval(String.raw`(() => {
+            const transfer = new DataTransfer();
+            const handle = document.querySelector('.service-card[data-section-index="0"] .card-drag-handle');
+            handle.dispatchEvent(new DragEvent('dragstart', { bubbles:true, cancelable:true, dataTransfer:transfer }));
+            const grid = document.querySelectorAll('.dashboard-section')[2].querySelector('.services-grid');
+            window.__emptyGridDragoverAccepted = !grid.dispatchEvent(new DragEvent('dragover', { bubbles:true, cancelable:true, dataTransfer:transfer }));
+            grid.dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer:transfer }));
+            handle.dispatchEvent(new DragEvent('dragend', { bubbles:true, cancelable:true, dataTransfer:transfer }));
+        })()`);
+        assert.equal(await cdp.eval(`window.__emptyGridDragoverAccepted`), true, 'empty grid must accept host dragover');
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[2].items.length === 1`), 'host dropped on empty grid');
+        assert.equal(await cdp.eval(`document.querySelector('#bookmarkHostForm') === null`), true, 'internal drop must not trigger bookmark import');
+        await cdp.eval(String.raw`(() => {
+            const transfer=new DataTransfer();
+            const handle=document.querySelector('.service-card[data-section-index="2"] .card-drag-handle');
+            handle.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+            document.querySelectorAll('.dashboard-section')[0].querySelector('.services-grid').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+            handle.dispatchEvent(new DragEvent('dragend',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+        })()`);
+        await waitUntil(async () => cdp.eval(`window.__mockApi.config.sections[2].items.length === 0`), 'host restored from empty grid');
+        assert.equal(await cdp.eval(`document.querySelector('#bookmarkHostForm') === null`), true, 'reorder drop must not invoke bookmark import');
         for (const [index, width] of [[0,31.67],[1,32.13],[2,36.20]]) {
             await cdp.eval(`document.querySelectorAll('.dashboard-section')[${index}].querySelector('.section-actions button').click()`);
             await cdp.eval(`document.querySelector('#sectionWidthPercent').value=${JSON.stringify(String(width))}; document.querySelector('#sectionForm').requestSubmit()`);

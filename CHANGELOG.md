@@ -1,5 +1,13 @@
 # Changelog
 
+## V4.2.14 - Drag and drop into empty sections
+
+- Fix moving an existing host card into a newly created empty section in Edit Mode.
+- Accept internal host drops across the whole section, not just an occupied services grid.
+- Add a visible 76px drop target in empty sections and avoid event bubbling into bookmark import handlers.
+- Add Chromium regression tests for dropping on both empty section and empty grid, verifying persistence and unchanged bookmark import behavior.
+- No changes to data format, monitoring, UI scaling or existing baseline functionality.
+
 ## V4.2.13 - Simplified uptime metrics on service cards
 
 - Display recorded 24-hour availability on service cards as a percentage only (for example `100.0%`, without `/24h`).

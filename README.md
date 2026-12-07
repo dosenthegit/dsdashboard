@@ -1,6 +1,6 @@
 # DSdashboard
 
-**Self-hosted service dashboard | Version 4.2.13 | Docker-ready**
+**Self-hosted service dashboard | Version 4.2.14 | Docker-ready**
 
 DSdashboard brings your services, bookmarks and infrastructure into one customizable dashboard. Organize cards into freely resizable sections, see service availability and certificate expiry at a glance, and manage everything through a password-protected editing interface.
 
@@ -15,7 +15,7 @@ DSdashboard brings your services, bookmarks and infrastructure into one customiz
 - **Monitoring and history:** HTTP(S), TCP and ICMP checks; response-time warnings; TLS certificate expiration warnings; maintenance mode; and measured availability over 24 hours, 7 days and 30 days.
 - **Find what you need:** selectable web search (Google, Bing, DuckDuckGo, Yahoo, Brave Search, Ecosia, Startpage, Qwant), dashboard search (`Ctrl+K` or `/`), status filters, browser-saved favorites, and three independent sliders: **Layout scale** (25–150%), **Hostname font size** (80–180%) and **Status/info font size** (80–180%).
 - **Icons:** built-in emojis, searchable Dashboard Icons, and secure on-demand website favicon discovery with local caching.
-- **Fast editing:** a centered Add Host / Edit Section / Add Section dialog, drag-and-drop reordering, and direct import of browser bookmarks or web links into a section.
+- **Fast editing:** a centered Add Host / Edit Section / Add Section dialog, drag-and-drop reordering (including moving cards to empty sections), and direct import of browser bookmarks or web links into a section.
 - **Recovery tools:** automatic configuration backups, manual backup creation, import/export, backup previews and restore.
 - **Access controls:** authenticated editing, optional private viewing, CSRF protection, session management, login rate limiting and scrypt password hashes.
 - **Responsive interface:** automatically adapts spacing, text, icons, cards and controls to phone, tablet, desktop and ultrawide viewports, including browser zoom and rotation; dark/light themes and a mobile preview in Edit Mode.

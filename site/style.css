@@ -1808,3 +1808,23 @@ body.ultra-compact-layout.edit-mode .service-card {
 @media (prefers-reduced-motion: reduce) {
     .service-card, .button, .google-search input { transition-duration: 0.01ms; }
 }
+
+/* Empty sections remain obvious, usable targets for moving existing hosts. */
+body.edit-mode .dashboard-section > .services-grid:empty {
+    min-height: 76px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    place-items: center;
+}
+body.edit-mode .dashboard-section > .services-grid:empty::before {
+    content: "Drop an existing host here";
+    font-size: 13px;
+    color: var(--muted-strong);
+    text-align: center;
+    padding: 10px;
+    pointer-events: none;
+}
+body.edit-mode .dashboard-section.drag-over > .services-grid:empty {
+    border-color: var(--blue);
+    background: rgba(96, 165, 250, 0.12);
+}

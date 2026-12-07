@@ -2758,7 +2758,13 @@
     }
 
     function handleSectionDragOver(event) {
-        if (state.drag?.type === "section") {
+        if (state.drag?.type === "host") {
+            // The grid of a newly created section has no cards and can be 0px tall.
+            // Accept internal host drops on the entire section, including empty space.
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+            event.currentTarget.classList.add("drag-over");
+        } else if (state.drag?.type === "section") {
             event.preventDefault();
             event.dataTransfer.dropEffect = "move";
             event.currentTarget.classList.add("drag-over");
@@ -2770,6 +2776,13 @@
     }
 
     function handleSectionDrop(event, targetSectionIndex) {
+        if (state.drag?.type === "host") {
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget.classList.remove("drag-over");
+            moveHostAndSave(targetSectionIndex, state.config.sections[targetSectionIndex].items.length);
+            return;
+        }
         if (state.drag?.type === "section") {
             event.preventDefault();
             event.currentTarget.classList.remove("drag-over");
@@ -2804,6 +2817,7 @@
     function handleHostGridDrop(event, targetSectionIndex) {
         if (state.drag?.type !== "host") return;
         event.preventDefault();
+        event.stopPropagation();
         event.currentTarget.classList.remove("drag-over");
         const targetIndex = state.config.sections[targetSectionIndex].items.length;
         moveHostAndSave(targetSectionIndex, targetIndex);
