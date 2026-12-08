@@ -19,9 +19,15 @@ A customizable homepage for services, infrastructure and bookmarks, with live av
 
 Service cards can show `59ms · TLS 89d · 100.0%` and **Online**. `TLS 89d` means **89 days until certificate expiry**; uptime on the card shows only the percentage. **Hide status** hides the entire per-card status and metrics line without stopping checks or removing the dashboard-wide summary.
 
+## Requirements
+
+- Docker Engine and the Docker Compose plugin (`docker compose`).
+- An available host TCP port, 8080 by default.
+- Writable persistent `site/` and `data/` directories.
+
 ## Install
 
-Requires Docker Engine and Docker Compose. Clone the repository and prepare a private `.env`:
+Clone the repository and prepare a private `.env`:
 
 ```bash
 git clone https://github.com/dosenthegit/dsdashboard.git
@@ -31,13 +37,20 @@ nano .env
 chmod 600 .env
 ```
 
-Set `DASHBOARD_ADMIN_PASSWORD` to a **unique password of at least 16 characters**, then choose **one** deployment method:
+Set `DASHBOARD_ADMIN_PASSWORD` to a **unique password of at least 16 characters** before the first start. Choose one deployment method:
+
+| Method | Compose file | Use |
+|---|---|---|
+| Build from source | `compose.yaml` | Build the checked-out GitHub source locally. |
+| Docker Hub image | `compose.hub.yaml` | Run the published `d0sn/dsdashboard:latest` image without building source. |
+
+Both files use the same container name, host port and data directories. Run only one method for a deployment.
 
 ```bash
 # Build from source
 docker compose up -d --build
 
-# OR use the published Docker Hub image
+# Or use the published Docker Hub image
 docker compose -f compose.hub.yaml up -d
 ```
 
