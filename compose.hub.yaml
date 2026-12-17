@@ -1,10 +1,23 @@
 # Use the image published to Docker Hub. No local source files required.
 services:
   dsdashboard:
-    image: d0sn/dsdashboard:latest
+    image: ${DASHBOARD_IMAGE:-d0sn/dsdashboard:4.3.0}
     container_name: dsdashboard
     init: true
     restart: unless-stopped
+    # Hardening: unprivileged user, read-only root filesystem, no extra capabilities.
+    # ./site and ./data must be writable by this uid/gid (chown -R 1000:1000 site data).
+    user: "${DASHBOARD_UID:-1000}:${DASHBOARD_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    sysctls:
+      # Lets the unprivileged user send ICMP echo requests for ping checks.
+      net.ipv4.ping_group_range: "0 2147483647"
     env_file:
       - .env
     environment:
@@ -12,7 +25,7 @@ services:
       NODE_ENV: production
       DASHBOARD_ADMIN_PASSWORD: ${DASHBOARD_ADMIN_PASSWORD:?Set DASHBOARD_ADMIN_PASSWORD in .env}
     ports:
-      - "${DASHBOARD_BIND_IP:-0.0.0.0}:${DASHBOARD_PORT:-8080}:3000"
+      - "${DASHBOARD_BIND_IP:-127.0.0.1}:${DASHBOARD_PORT:-8080}:3000"
     volumes:
       # Persistent runtime config and status only; frontend is bundled in the image.
       - ./site:/site

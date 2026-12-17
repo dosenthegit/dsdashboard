@@ -359,6 +359,8 @@
         hostnameFontSize: savedHostnameFontSize(),
         cardFontSize: normalizeCardFontSize(localStorage.getItem("dashboard-card-font-size")),
         hideStatus: localStorage.getItem("dashboard-hide-status") === "true",
+        problemsFirst: localStorage.getItem("dashboard-problems-first") === "true",
+        incidents: [],
         favorites: new Set(readStoredArray("dashboard-favorites")),
         editMode: false,
         sidebarOpen: false,
@@ -384,6 +386,53 @@
 
     document.addEventListener("DOMContentLoaded", init);
 
+    let refreshInFlight = false;
+    async function refreshLive() {
+        if (state.locked || document.hidden || refreshInFlight) return;
+        refreshInFlight = true;
+        try {
+            await Promise.all([loadStatus(), loadHistory(), loadIncidents()]);
+            renderDashboardOnly();
+        } catch (error) {
+            if (error.status === 401) {
+                state.authenticated = false;
+                state.locked = true;
+                state.editMode = false;
+                state.config = { sections: [] };
+                state.status = {};
+                state.history = {};
+                render();
+            } else notify("warning", "Status update failed", error.message);
+        } finally { refreshInFlight = false; }
+    }
+
+    // Server-Sent Events give instant updates after every check cycle; the timer above remains as fallback.
+    function connectLiveStream() {
+        if (typeof EventSource === "undefined") return;
+        try {
+            const stream = new EventSource("/api/stream");
+            stream.addEventListener("status", () => { refreshLive(); });
+        } catch (_) { /* polling continues */ }
+    }
+
+    async function loadIncidents() {
+        try { state.incidents = (await apiFetch("/api/incidents")).events || []; }
+        catch (error) { if (error.status === 401) throw error; state.incidents = []; }
+    }
+
+    function renderIncidents() {
+        const events = state.incidents || [];
+        elements.incidentsPanel.classList.toggle("hidden", !events.length || state.locked);
+        elements.incidentsList.textContent = "";
+        events.slice(0, 15).forEach(event => {
+            const row = document.createElement("li");
+            row.className = `incident incident-${event.to === "offline" ? "down" : "up"}`;
+            const when = Date.parse(event.time);
+            row.textContent = `${Number.isFinite(when) ? new Date(when).toLocaleString() : event.time} — ${event.name} ${event.to === "offline" ? "went offline" : "recovered"}${event.message ? ` (${event.message})` : ""}`;
+            elements.incidentsList.append(row);
+        });
+    }
+
     async function init() {
         bindElements();
         bindGlobalEvents();
@@ -396,7 +445,7 @@
                 state.locked = true;
                 render();
             } else {
-                await Promise.all([loadConfig(), loadStatus(), loadHistory()]);
+                await Promise.all([loadConfig(), loadStatus(), loadHistory(), loadIncidents()]);
                 if (state.authenticated) await Promise.all([loadSecurity(), loadBackups()]);
                 render();
             }
@@ -409,23 +458,9 @@
                 render();
             } else showFatalError(error);
         }
-        window.setInterval(async () => {
-            if (state.locked) return;
-            try {
-                await Promise.all([loadStatus(), loadHistory()]);
-                renderDashboardOnly();
-            } catch (error) {
-                if (error.status === 401) {
-                    state.authenticated = false;
-                    state.locked = true;
-                    state.editMode = false;
-                    state.config = { sections: [] };
-                    state.status = {};
-                    state.history = {};
-                    render();
-                } else notify("warning", "Status update failed", error.message);
-            }
-        }, REFRESH_INTERVAL_MS);
+        window.setInterval(refreshLive, REFRESH_INTERVAL_MS);
+        connectLiveStream();
+        if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => { /* optional: needs HTTPS or localhost */ });
     }
 
     function applyViewPreferences() {
@@ -447,6 +482,7 @@
         elements.layoutScaleValue.textContent = `${state.layoutScale}%`;
         elements.layoutScale.setAttribute("aria-valuetext", `${state.layoutScale} percent`);
         elements.hideStatus.checked = state.hideStatus;
+        elements.problemsFirst.checked = state.problemsFirst;
     }
 
     function bindElements() {
@@ -487,6 +523,9 @@
         elements.cardFontSize = document.getElementById("cardFontSize");
         elements.cardFontSizeValue = document.getElementById("cardFontSizeValue");
         elements.hideStatus = document.getElementById("hideServiceStatus");
+        elements.problemsFirst = document.getElementById("problemsFirst");
+        elements.incidentsPanel = document.getElementById("incidentsPanel");
+        elements.incidentsList = document.getElementById("incidentsList");
         elements.summaryNote = document.getElementById("summaryNote");
         elements.summaryText = document.getElementById("summaryText");
         elements.statsGrid = document.getElementById("statsGrid");
@@ -681,6 +720,12 @@
             applyViewPreferences();
             alignSectionRows();
         });
+        elements.problemsFirst.addEventListener("change", () => {
+            state.problemsFirst = elements.problemsFirst.checked;
+            localStorage.setItem("dashboard-problems-first", String(state.problemsFirst));
+            renderDashboard();
+        });
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshLive(); });
         elements.hideStatus.addEventListener("change", () => {
             state.hideStatus = elements.hideStatus.checked;
             localStorage.setItem("dashboard-hide-status", String(state.hideStatus));
@@ -844,6 +889,11 @@
                 item.expectedStatus = Number(item.expectedStatus || 0);
                 item.warnResponseMs = Number(item.warnResponseMs || 0);
                 item.tlsWarnDays = Number(item.tlsWarnDays ?? 30);
+                item.failureThreshold = Number(item.failureThreshold || 0);
+                item.expectedText = item.expectedText || "";
+                item.followRedirects = Boolean(item.followRedirects);
+                item.allowSelfSigned = Boolean(item.allowSelfSigned);
+                item.tlsCheck = Boolean(item.tlsCheck);
             });
         });
         return safe;
@@ -945,6 +995,11 @@
         const checkedAt = state.status._meta?.checkedAt;
         elements.updatedAt.textContent = checkedAt && !isNaN(Date.parse(checkedAt))
             ? `Last check: ${new Date(checkedAt).toLocaleString()}` : "Last check: Waiting for first check";
+        // A stopped checker must never look like "everything is fine".
+        const stale = checkedAt && Date.now() - Date.parse(checkedAt) > 5 * 60 * 1000;
+        if (stale) elements.updatedAt.textContent += " ⚠ Data is stale — the monitoring worker may have stopped";
+        elements.updatedAt.classList.toggle("is-stale", Boolean(stale));
+        renderIncidents();
     }
 
     function favoriteButton(item) {
@@ -1064,6 +1119,11 @@
 
         state.config.sections.forEach((section, sectionIndex) => {
             const visibleItems = section.items.map((item, itemIndex) => ({ item, itemIndex })).filter(({ item }) => serviceMatches(item));
+            // Optional "problems first" ordering; never while editing, so drag-and-drop positions stay true.
+            if (state.problemsFirst && !state.editMode) {
+                const rank = { offline: 0, warning: 1, unknown: 2, maintenance: 3, online: 4 };
+                visibleItems.sort((a, b) => (rank[getItemState(a.item)] ?? 2) - (rank[getItemState(b.item)] ?? 2) || a.itemIndex - b.itemIndex);
+            }
             if (!visibleItems.length && (state.search || state.filter !== "all") && !state.editMode) return;
             const sectionElement = document.createElement("section");
             sectionElement.className = "dashboard-section";
@@ -1612,6 +1672,11 @@
         form.append(createInputField("Expected HTTP code (0 = 200–399)", `${prefix}ExpectedStatus`, "200", String(item.expectedStatus || 0), "number"));
         form.append(createInputField("Slow response warning (ms; 0 = off)", `${prefix}WarnResponseMs`, "1500", String(item.warnResponseMs || 0), "number"));
         form.append(createInputField("TLS expiry warning (days)", `${prefix}TlsWarnDays`, "30", String(item.tlsWarnDays ?? 30), "number"));
+        form.append(createInputField("Expected text in response (optional, HTTP)", `${prefix}ExpectedText`, "ok", item.expectedText || ""));
+        form.append(createInputField("Failures before offline (0 = server default)", `${prefix}FailureThreshold`, "2", String(item.failureThreshold || 0), "number"));
+        form.append(createCheckboxField("Follow HTTP redirects", `${prefix}FollowRedirects`, Boolean(item.followRedirects)));
+        form.append(createCheckboxField("TCP: verify TLS certificate (e.g. IMAPS, SMTPS)", `${prefix}TlsCheck`, Boolean(item.tlsCheck)));
+        form.append(createCheckboxField("Allow self-signed certificate (this host only)", `${prefix}AllowSelfSigned`, Boolean(item.allowSelfSigned)));
         form.append(createCheckboxField("Maintenance mode (pause checks)", `${prefix}Maintenance`, Boolean(item.maintenance)));
     }
 
@@ -1624,6 +1689,11 @@
             expectedStatus: Number(get("ExpectedStatus")?.value || 0),
             warnResponseMs: Number(get("WarnResponseMs")?.value || 0),
             tlsWarnDays: Number(get("TlsWarnDays")?.value || 0),
+            expectedText: get("ExpectedText")?.value || "",
+            failureThreshold: Number(get("FailureThreshold")?.value || 0),
+            followRedirects: Boolean(get("FollowRedirects")?.checked),
+            tlsCheck: Boolean(get("TlsCheck")?.checked),
+            allowSelfSigned: Boolean(get("AllowSelfSigned")?.checked),
             maintenance: Boolean(get("Maintenance")?.checked)
         };
     }
@@ -2485,10 +2555,11 @@
         if (!isValidTarget(host.url)) return "URL / IP must be http(s), a hostname or an IP address.";
         if (host.checkType === "http" && !/^https?:\/\//i.test(host.url)) return "HTTP checks require an http(s) URL.";
         if (host.checkType === "tcp" && !host.checkPort && !/^https?:\/\//i.test(host.url)) return "Enter a TCP port for this host.";
-        for (const [key, max] of [["checkPort", 65535], ["expectedStatus", 599], ["warnResponseMs", 60000], ["tlsWarnDays", 365]]) {
+        for (const [key, max] of [["checkPort", 65535], ["expectedStatus", 599], ["warnResponseMs", 60000], ["tlsWarnDays", 365], ["failureThreshold", 10]]) {
             if (!Number.isInteger(host[key]) || host[key] < 0 || host[key] > max) return `Invalid ${key}.`;
         }
-        if (host.checkPath && (!host.checkPath.startsWith("/") || host.checkPath.length > 200)) return "HTTP path must start with /.";
+        if (host.checkPath && (!host.checkPath.startsWith("/") || host.checkPath.length > 200 || /\s|#/.test(host.checkPath))) return "HTTP path must start with / and may include a ?query.";
+        if (host.expectedText && host.expectedText.length > 120) return "Expected text is limited to 120 characters.";
         return null;
     }
 
@@ -2932,8 +3003,8 @@
         if (newPassword && newPassword !== confirmPassword) {
             return notify("warning", "Password mismatch", "New password and confirmation do not match.");
         }
-        if (newPassword && newPassword.length < 10) {
-            return notify("warning", "Weak password", "Use at least 10 characters.");
+        if (newPassword && newPassword.length < 16) {
+            return notify("warning", "Weak password", "Use at least 16 characters.");
         }
 
         try {

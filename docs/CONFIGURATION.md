@@ -51,3 +51,27 @@ Setting `DASHBOARD_FAVICONS_ENABLED=false` prevents **new** downloads but does n
 The supplied Compose files persist `./site` and `./data`. Their contents can reveal internal URLs, service names, security settings and operational history. Keep these paths and `.env` outside public Git, and use [`defaults/config.json`](../defaults/config.json) only as a **sample** configuration. A dashboard export or automatic config backup is not a full backup of these runtime directories.
 
 The editing interface requires authentication; the default dashboard view does not. Use private viewing and a trusted HTTPS reverse proxy where appropriate.
+
+## Monitoring options (v4.3)
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DASHBOARD_UID` / `DASHBOARD_GID` | `1000` | User the container runs as; `./site` and `./data` must be writable by it. |
+| `TRUST_PROXY` | `0` | Maximum trusted reverse-proxy hops; only used if the immediate peer is listed in `TRUSTED_PROXY_CIDRS`. |
+| `TRUSTED_PROXY_CIDRS` | empty | Comma-separated trusted proxy IPv4/IPv6 addresses or CIDRs (e.g. `127.0.0.1/32,172.20.0.0/16`). Never trust arbitrary client networks. |
+| `DASHBOARD_IMAGE` | `d0sn/dsdashboard:4.3.0` | Image used by `compose.hub.yaml`; set to a published version tag or immutable digest. |
+| `STATUS_FAILURE_THRESHOLD` | `2` | Consecutive failed checks before an up service is shown offline (per-host override in Edit Mode). |
+| `HISTORY_FLUSH_SECONDS` | `300` | How often history is written to disk. |
+| `DASHBOARD_MONITOR` | `true` | `false` disables the built-in checker (use `check-services.sh` from an external scheduler). |
+| `NOTIFY_WEBHOOK_URL` | – | POSTs JSON (`title`, `text`, `id`, `name`, `from`, `to`, `message`, `time`) on confirmed up/down changes. |
+| `NOTIFY_NTFY_URL`, `NOTIFY_NTFY_TOKEN` | – | ntfy topic URL (and optional bearer token). |
+| `NOTIFY_TELEGRAM_BOT_TOKEN`, `NOTIFY_TELEGRAM_CHAT_ID` | – | Telegram bot notifications. |
+| `METRICS_TOKEN` | – | Enables `/metrics` (Prometheus), protected by `Authorization: Bearer <token>`. |
+| `PUBLIC_STATUS_PAGE` | `false` | Serves a read-only `/status` page with names and states only (hidden while private view is on). |
+| `DASHBOARD_ICON_ORIGIN` | jsDelivr `@main` | Pin the Dashboard Icons catalog to a tag or commit. |
+
+Per-host options added in v4.3: **expected text** (HTTP response must contain it), **HTTP path with query** (`/health?full=1`), **follow redirects**, **allow self-signed certificate** (this host only), **TCP: verify TLS certificate** and **failures before offline**. The first run after startup only establishes a baseline and sends no notifications.
+
+### Custom runtime paths
+
+The API and monitor share `SITE_DIR` (default `/site`) and `DATA_DIR` (default `/data`). `CONFIG_PATH`, `STATUS_PATH`, `HISTORY_PATH` and `EVENTS_PATH` override individual files. Events default to `DATA_DIR/events.json` even when `HISTORY_PATH` is overridden. Ensure custom directories and override parents are writable by the container user and mounted when using a read-only root filesystem.

@@ -1,10 +1,10 @@
-# DSdashboard V4.2.14 - service-card uptime displays only the percentage (24h history unchanged).
+# DSdashboard V4.3.0 - service-card uptime displays only the percentage (24h history unchanged).
 # First build the image on the SAME Docker host Dockhand uses:
-# docker build -t dsdashboard:v4.2.14-test /opt/dsdashboard-v4/dsdashboard-main
+# docker build -t dsdashboard:v4.3.0-test /opt/dsdashboard-v4/dsdashboard-main
 # Reuses the existing test volumes; production remains untouched.
 services:
   dsdashboard-v4-test:
-    image: dsdashboard:v4.2.14-test
+    image: dsdashboard:v4.3.0-test
     pull_policy: never
     container_name: dsdashboard-v4-test
     init: true
@@ -32,7 +32,7 @@ services:
       - /opt/dsdashboard-v4/test-data:/data
 
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/api/health"]
       interval: 60s
       timeout: 10s
       retries: 5

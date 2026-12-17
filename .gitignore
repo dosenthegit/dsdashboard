@@ -6,6 +6,8 @@
 # Runtime data
 data/
 site/*.db
+/site/config.json
+/site/status.json
 
 # Backups and logs
 *.bak

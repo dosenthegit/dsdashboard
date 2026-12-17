@@ -1,13 +1,5 @@
 #!/bin/sh
 set -eu
-
-: "${STATUS_INTERVAL:=60}"
-
-chmod +x /app/check-services.sh || true
-
-while true; do
-    /bin/bash /app/check-services.sh || true
-    sleep "$STATUS_INTERVAL"
-done &
-
+# Health checks run inside the server process (see STATUS_INTERVAL). /app/check-services.sh can still be
+# run manually with `docker exec` to force a cycle.
 exec node /app/server.js

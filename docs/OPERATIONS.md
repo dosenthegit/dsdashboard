@@ -34,7 +34,7 @@ docker exec dsdashboard cat /site/status.json
 curl -fsS http://127.0.0.1:8080/api/health
 ```
 
-For image-based deployments add `-f compose.hub.yaml` to the relevant `docker compose` commands. Adjust the curl URL if the host port or interface differs.
+For image-based deployments add `-f compose.hub.yaml` to the relevant `docker compose` commands. Adjust the curl URL if the host port or interface differs. `/api/health` returns HTTP 503 when the built-in checker has not completed a cycle for three intervals (minimum 3 minutes).
 
 ## Updates
 
@@ -77,3 +77,12 @@ Viewing is open by default, while modifying configuration requires a login. Enab
 Do not expose `.env`, `/site` or `/data` in public repositories. Keep outbound network restrictions even when the favicon fetcher is enabled. Avoid `STATUS_INSECURE_TLS=true` unless consciously accepting unverified certificates for **monitoring checks**; favicon HTTPS verification remains enforced.
 
 For more details see [Secure favicons](SECURE_FAVICONS.md) and [Configuration](CONFIGURATION.md).
+
+## Monitoring, alerts and integrations (v4.3)
+
+- Checks run inside the server process every `STATUS_INTERVAL` seconds. `docker exec dsdashboard /app/check-services.sh` forces an extra cycle.
+- Status changes are stored in `./data/events.json` (last 500) and shown under **Recent status changes**.
+- Configure notifications with `NOTIFY_*` variables; failures to deliver are logged as `notify_failed` and never stop monitoring.
+- `GET /metrics` (set `METRICS_TOKEN`) exposes `dsdashboard_service_up`, `..._response_ms`, `..._tls_days_remaining`, `..._uptime_ratio_24h` and `dsdashboard_last_check_timestamp_seconds`.
+- Audit events (`login_ok`, `login_failed`, `login_throttled`, `config_saved`, `config_restored`, `password_changed`, ...) are JSON lines in `docker compose logs`.
+- Read-only root filesystem: only `./site`, `./data` and `/tmp` are writable.

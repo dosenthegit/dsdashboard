@@ -45,3 +45,11 @@ Note: in 4.0.0 HTTP 4xx/5xx now report Offline by default. For health endpoints 
 - Set `DASHBOARD_FAVICONS_ENABLED=false` in Docker Compose or `.env` to disable and recreate the container.
 - Retain the current `/site` and `/data` mounts. No migration, network privileges or additional Docker volumes are needed.
 - The V4.2.4 card/section layout is unchanged. Back up `/data/favicon-cache` with the data volume if you want locally cached favicons retained.
+
+## Upgrading from 4.2.x to 4.3.0
+
+1. Back up `./site`, `./data` and `.env`.
+2. The container no longer runs as root. Make the data directories writable for uid/gid 1000: `chown -R 1000:1000 site data` (or set `DASHBOARD_UID=0` and `DASHBOARD_GID=0` in `.env` to keep running as root).
+3. The default bind address is now `127.0.0.1`. If you access the dashboard directly over the LAN, set `DASHBOARD_BIND_IP=0.0.0.0` in `.env`. If you use a reverse proxy, also set `TRUST_PROXY=1` and `TRUSTED_PROXY_CIDRS` to the actual reverse-proxy source address or narrowly scoped subnet. Do not trust the entire LAN or public clients.
+4. Pull or rebuild and recreate the container. Existing `config.json` files are migrated automatically (a `schemaVersion` field is added on the next save).
+5. Verify with `curl -fsS http://127.0.0.1:8080/api/health`; it now returns HTTP 503 if the checker has stopped.

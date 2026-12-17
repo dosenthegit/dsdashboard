@@ -5,6 +5,7 @@
 !env.example
 node_modules
 site/config.json
+site/status.json
 site/*.db
 data
 *.log

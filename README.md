@@ -1,6 +1,6 @@
 # DSdashboard
 
-**Version 4.2.14 · Self-hosted service dashboard · Docker-ready**
+**Version 4.3.0 · Self-hosted service dashboard · Docker-ready**
 
 A customizable homepage for services, infrastructure and bookmarks, with live availability checks, TLS certificate expiry, flexible layouts and password-protected editing.
 
@@ -15,6 +15,7 @@ A customizable homepage for services, infrastructure and bookmarks, with live av
 - **Service monitoring:** HTTP(S), TCP and ICMP checks, response time, TLS certificate expiry, maintenance mode and recorded uptime for 24 hours, 7 days and 30 days.
 - **Search and favorites:** filter dashboard services, save favorites and switch between eight web search engines from the search-field icon.
 - **Icons and bookmarks:** emojis, searchable Dashboard Icons, secure on-demand favicon fetching and drag-and-drop import of browser bookmarks.
+- **Alerts and integrations:** retry threshold against false alarms, status-change log, webhook/ntfy/Telegram notifications, Prometheus `/metrics`, optional public status page and an installable PWA.
 - **Protected Edit Mode:** centered host/section editors, configuration import/export, automatic and manual backups, restore, mobile preview and dark/light themes.
 
 Service cards can show `59ms · TLS 89d · 100.0%` and **Online**. `TLS 89d` means **89 days until certificate expiry**; uptime on the card shows only the percentage. **Hide status** hides the entire per-card status and metrics line without stopping checks or removing the dashboard-wide summary.
@@ -54,7 +55,7 @@ docker compose up -d --build
 docker compose -f compose.hub.yaml up -d
 ```
 
-Open `http://YOUR-SERVER-IP:8080` or your configured HTTPS reverse-proxy URL. The example deployments persist configuration and application data in `./site` and `./data`.
+The dashboard listens on `127.0.0.1:8080` by default (reverse proxy on the same host). To reach it directly over the LAN set `DASHBOARD_BIND_IP=0.0.0.0` in `.env`. The container runs as uid/gid 1000, so run `chown -R 1000:1000 site data` once. Open `http://127.0.0.1:8080` or your configured HTTPS reverse-proxy URL. The example deployments persist configuration and application data in `./site` and `./data`.
 
 ## Use
 
@@ -81,3 +82,7 @@ For deployment options, environment variables, security details, backups and tro
 ---
 
 [Operations](docs/OPERATIONS.md) · [Configuration](docs/CONFIGURATION.md) · [Changelog](CHANGELOG.md) · [Docker Hub](https://hub.docker.com/r/d0sn/dsdashboard)
+
+### Reverse proxy and image version
+
+For reverse proxy deployments, set `TRUST_PROXY=1` and `TRUSTED_PROXY_CIDRS` to the proxy source IP or narrow CIDR range (for example `172.20.0.5/32`). Forwarded client addresses are ignored unless the direct connection comes from a trusted proxy. Do not trust all networks. `compose.hub.yaml` defaults to the versioned `d0sn/dsdashboard:4.3.0` image; confirm the tag is published before deploying or override `DASHBOARD_IMAGE` with a known published tag or digest. The Dockerfile uses a pinned Node patch/alpine tag; for immutable supply-chain builds, replace it with a verified image digest.

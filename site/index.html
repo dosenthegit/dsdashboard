@@ -6,6 +6,8 @@
     <title>Dashboard</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%233b82f6'/%3E%3Cpath d='M16 18h32v8H16zm0 12h14v16H16zm18 0h14v16H34z' fill='white'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="style.css">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0f172a">
 </head>
 <body>
     <div class="background-glow"></div>
@@ -78,6 +80,11 @@
         <span id="updatedAt" class="summary-updated"></span>
     </div>
 
+    <details id="incidentsPanel" class="incidents-panel hidden">
+        <summary>Recent status changes</summary>
+        <ul id="incidentsList" class="incidents-list"></ul>
+    </details>
+
     <section id="dashboardControls" class="dashboard-controls" aria-label="Dashboard filters and layout">
         <label class="search-field" for="serviceSearch"><span aria-hidden="true">⌕</span>
             <input id="serviceSearch" type="search" placeholder="Search your services… (Ctrl+K)" autocomplete="off">
@@ -109,6 +116,7 @@
                 <output id="cardFontSizeValue" for="cardFontSize">130%</output>
             </span>
         </label>
+        <label class="view-checkbox" title="Show offline and warning services first within each section"><input type="checkbox" id="problemsFirst"> Problems first</label>
         <label class="view-checkbox" title="Hide card status, response time, TLS expiry and uptime"><input type="checkbox" id="hideServiceStatus"> Hide status</label>
     </section>
 

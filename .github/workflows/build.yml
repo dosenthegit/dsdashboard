@@ -24,8 +24,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
   publish:
     name: Publish Docker Hub and GHCR (amd64 + arm64)
+    needs: test
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source

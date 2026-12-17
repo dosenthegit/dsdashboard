@@ -1,5 +1,48 @@
 # Changelog
 
+## V4.3.0 review fixes (no version bump)
+
+- Unified API and monitor runtime paths; custom `SITE_DIR` and `DATA_DIR` now apply to both, with explicit file overrides taking precedence. Added regression coverage for file placement and API visibility.
+
+- HTTP expected-text checks now reject truncated, errored or oversized responses instead of potentially accepting partial content.
+- Reverse-proxy forwarded addresses are only trusted from explicitly configured `TRUSTED_PROXY_CIDRS`, with IPv4/IPv6 CIDR support.
+- Added regression tests for truncated HTTP responses and forged forwarding headers.
+- Pinned the Node base image to a specific patch/Alpine tag and switched the Hub compose default from `latest` to a versioned image tag (publication must be confirmed before deployment).
+- Updated configuration and upgrade documentation.
+
+
+## V4.3.0 - Hardening, notifications and built-in monitoring
+
+**Upgrade note (breaking defaults):** the container now runs as an unprivileged user (uid/gid 1000), binds to `127.0.0.1` by default and uses a read-only root filesystem. Before updating run `chown -R 1000:1000 site data` (or set `DASHBOARD_UID=0` / `DASHBOARD_GID=0` to keep the old behavior) and set `DASHBOARD_BIND_IP=0.0.0.0` if you reach the dashboard directly over the LAN. New passwords must be at least 16 characters (same rule as the first start).
+
+Security
+- Run as `USER node`; compose adds `read_only`, `cap_drop: ALL`, `no-new-privileges` and a ping sysctl. Removed `bash`, `curl` and `jq` from the image.
+- `TRUST_PROXY=<hops>` makes login throttling use the client IP added by your reverse proxy (right-most `X-Forwarded-For` entry, never a forgeable left-most one); a network-wide failed-login ceiling is added.
+- Changing the password signs out all other sessions. CSRF tokens are compared in constant time. HSTS header when `COOKIE_SECURE=true`. Malformed URL encoding returns 400 instead of 500. A missing or corrupt `security.json` now gives a clear error.
+- Structured JSON audit log (login, throttling, configuration save/restore, backup delete, password change) on stdout.
+- Icon catalog origin configurable (`DASHBOARD_ICON_ORIGIN`) so it can be pinned to a commit.
+
+Monitoring
+- The checker now runs inside the server process (no new Node process every minute, runs never overlap). `check-services.sh` still forces a manual cycle.
+- Retry threshold (`STATUS_FAILURE_THRESHOLD`, default 2, per-host override) prevents one failed probe from showing a service as offline.
+- New per-host options: expected response text, HTTP path with `?query`, follow redirects, per-host self-signed certificates, TLS certificate check for TCP ports (IMAPS, SMTPS, ...).
+- HTTP checks without text matching discard the body after the headers.
+- Slow/expiring-certificate warnings now count as available in uptime percentages.
+- Status-change event log (`/data/events.json`, `/api/incidents`) shown in the UI; notifications via webhook, ntfy or Telegram.
+- History is kept in memory and written to disk every `HISTORY_FLUSH_SECONDS` (default 300) to reduce flash wear.
+- `/api/health` now returns 503 when the checker has stopped; `/api/version` added.
+
+Integrations and UI
+- Optional Prometheus endpoint `/metrics` (bearer token) and optional read-only public `/status` page (names and states only).
+- Server-Sent Events (`/api/stream`) update the dashboard immediately after each check; polling pauses while the tab is hidden.
+- Installable PWA (manifest + shell-only service worker; API data is never cached). Visible stale-data warning, "Problems first" ordering, reduced-motion support.
+
+Performance and housekeeping
+- Static files get ETag revalidation and brotli/gzip compression; the security configuration is cached by file mtime.
+- Graceful shutdown on SIGTERM/SIGINT (flushes history). Backups are not duplicated when the configuration did not change.
+- `schemaVersion` added to `config.json`. CI workflow runs checks and tests before publishing; Dependabot for Actions and Docker. `.editorconfig` added; working notes moved to `docs/internal/`.
+- New tests for monitoring, notifications, API features and an XSS guard for `innerHTML` templates.
+
 ## V4.2.14 - Drag and drop into empty sections
 
 - Fix moving an existing host card into a newly created empty section in Edit Mode.
