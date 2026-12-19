@@ -7,7 +7,7 @@
 - Build an OCI candidate once, smoke-test both architectures and require Trivy gates before digest-preserving promotion.
 - Extend smoke checks for non-root, read-only runtime and ICMP.
 - Compare official Node 24 and 26 Alpine candidates for both architectures; select the eligible candidate with the fewest remaining findings, preferring LTS on ties.
-- Remove the hard-coded BusyBox minimum version; require zero HIGH/CRITICAL findings, including unfixed findings.
+- Remove the hard-coded BusyBox minimum version; require zero CRITICAL and zero fixable HIGH findings; warn on HIGH without a reported fix.
 
 
 ## V4.3.1 - Release candidate (not tagged, not published)

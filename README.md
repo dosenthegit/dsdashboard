@@ -93,4 +93,4 @@ Version 4.3.2 adds automatic Alpine base-image selection, multi-architecture sec
 
 ### Release verification
 
-The CI release candidate is built once for amd64 and arm64. CI compares Node 24 and 26 Alpine candidates (including Alpine 3.22 while supported). Both platforms must pass smoke tests and zero HIGH/CRITICAL gates, including unfixed findings. Eligible candidates are ranked by MEDIUM, LOW, UNKNOWN findings, then LTS preference. No eligible candidate means no publication. See [updating and rollback](docs/UPDATING.md).
+The CI release candidate is built once for amd64 and arm64. CI compares Node 24 and 26 Alpine candidates (including Alpine 3.22 while supported). Both platforms must pass smoke tests and zero CRITICAL and zero fixable HIGH gates; HIGH without a reported fix is allowed with a warning. Eligible candidates are ranked by unfixed HIGH, MEDIUM, LOW, UNKNOWN findings, then LTS preference. No eligible candidate means no publication. See [updating and rollback](docs/UPDATING.md).

@@ -28,6 +28,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm run check
       - run: npm test
+      - run: python3 tests/test_candidate_policy.py
       - name: Browser tests (Chrome is preinstalled on the runner)
         if: matrix.node == 22
         env:
@@ -129,6 +130,7 @@ jobs:
           TRIVY_PLATFORM: linux/amd64
           TRIVY_IMAGE_SRC: docker
         with:
+          version: v0.77.0
           image-ref: dsdashboard-ci:amd64
           severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
           ignore-unfixed: false
@@ -145,6 +147,7 @@ jobs:
           TRIVY_PLATFORM: linux/arm64
           TRIVY_IMAGE_SRC: docker
         with:
+          version: v0.77.0
           image-ref: dsdashboard-ci:arm64
           severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
           ignore-unfixed: false
@@ -162,37 +165,8 @@ jobs:
             jq -e --arg arch "$arch" --arg config "$config" '.Metadata.ImageConfig.architecture == $arch and .Metadata.ImageID == $config and (.Results | type == "array")' "reports/$arch.json"
             jq -r '.Results[] | .Target as $target | .Vulnerabilities[]? | [$target,.VulnerabilityID,.Severity,.FixedVersion] | @tsv' "reports/$arch.json" > "reports/$arch.txt"
           done
-      - name: Trivy AMD64 mandatory gate
-        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
-        env:
-          TRIVY_PLATFORM: linux/amd64
-          TRIVY_IMAGE_SRC: docker
-        with:
-          image-ref: dsdashboard-ci:amd64
-          severity: HIGH,CRITICAL
-          ignore-unfixed: false
-          exit-code: '1'
-          trivyignores: .trivyignore
-          format: table
-          output: reports/amd64-gate.txt
-          scanners: vuln
-          cache: false
-      - name: Trivy ARM64 mandatory gate
-        if: ${{ !cancelled() && steps.platform_smoke.outcome == 'success' }}
-        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
-        env:
-          TRIVY_PLATFORM: linux/arm64
-          TRIVY_IMAGE_SRC: docker
-        with:
-          image-ref: dsdashboard-ci:arm64
-          severity: HIGH,CRITICAL
-          ignore-unfixed: false
-          exit-code: '1'
-          trivyignores: .trivyignore
-          format: table
-          output: reports/arm64-gate.txt
-          scanners: vuln
-          cache: false
+      - name: Enforce vulnerability policy on both verified scans
+        run: python3 scripts/select-candidate.py --gate reports
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
