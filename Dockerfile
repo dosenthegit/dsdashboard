@@ -1,11 +1,11 @@
 # Dependabot (.github/dependabot.yml) proposes tag/digest updates automatically; the Trivy scan in CI reports known
 # vulnerabilities of the base image. The application itself has no npm dependencies.
-FROM node:26.3.0-alpine3.22
+ARG BASE_IMAGE=node:24-alpine
+FROM ${BASE_IMAGE}
 
 # bash/curl/jq are no longer needed: monitoring runs inside the Node process.
 RUN apk upgrade --no-cache \
     && apk add --no-cache iputils tzdata \
-       'busybox>=1.37.0-r24' 'busybox-binsh>=1.37.0-r24' 'ssl_client>=1.37.0-r24' \
     && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
        /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg \
     && test ! -e /usr/local/lib/node_modules

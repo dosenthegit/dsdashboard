@@ -1,6 +1,6 @@
 # DSdashboard
 
-**Version 4.3.1 (release candidate) · Self-hosted service dashboard · Docker-ready**
+**Version 4.3.2 (release candidate) · Self-hosted service dashboard · Docker-ready**
 
 A customizable homepage for services, infrastructure and bookmarks, with live availability checks, TLS certificate expiry, flexible layouts and password-protected editing.
 
@@ -85,12 +85,12 @@ For deployment options, environment variables, security details, backups and tro
 
 ### Reverse proxy and image version
 
-For reverse proxy deployments, set `TRUST_PROXY=1` and `TRUSTED_PROXY_CIDRS` to the proxy source IP or narrow CIDR range (for example `172.20.0.5/32`). Forwarded client addresses are ignored unless the direct connection comes from a trusted proxy. Do not trust all networks. `compose.hub.yaml` defaults to the versioned `d0sn/dsdashboard:4.3.1` image; 4.3.1 is a release candidate and the tag only exists after you have published it - confirm it before deploying or override `DASHBOARD_IMAGE` with a known published tag or digest before deploying or override `DASHBOARD_IMAGE` with a known published tag or digest. The Dockerfile uses a pinned Node patch/alpine tag; for immutable supply-chain builds, replace it with a verified image digest.
+For reverse proxy deployments, set `TRUST_PROXY=1` and `TRUSTED_PROXY_CIDRS` to the proxy source IP or narrow CIDR range (for example `172.20.0.5/32`). Forwarded client addresses are ignored unless the direct connection comes from a trusted proxy. Do not trust all networks. `compose.hub.yaml` defaults to the versioned `d0sn/dsdashboard:4.3.2` image; 4.3.2 is a release candidate and the tag only exists after you have published it - confirm it before deploying or override `DASHBOARD_IMAGE` with a known published tag or digest before deploying. The Dockerfile defaults to Node 24 Alpine for local builds. CI resolves official Alpine candidates to immutable digests.
 
-## What is new in 4.3.1
+## What is new in 4.3.2
 
-Reliability and security release on top of 4.3.0: revision-checked configuration saves (no lost updates between browsers, tabs or restore), one monitor owner per data directory, bounded and persistent notifications, an uptime history that no longer counts maintenance/unknown as downtime, hardened icon proxy, session-aware live streams, asynchronous versioned password hashing, a redirect policy for checks, and consistent backup/restore scripts. See [CHANGELOG.md](CHANGELOG.md) and the upgrade notes in [docs/UPDATING.md](docs/UPDATING.md).
+Version 4.3.2 adds automatic Alpine base-image selection, multi-architecture security gates and digest-preserving publication. It retains the reliability and security improvements introduced in 4.3.1: revision-checked configuration saves (no lost updates between browsers, tabs or restore), one monitor owner per data directory, bounded and persistent notifications, an uptime history that no longer counts maintenance/unknown as downtime, hardened icon proxy, session-aware live streams, asynchronous versioned password hashing, a redirect policy for checks, and consistent backup/restore scripts. See [CHANGELOG.md](CHANGELOG.md) and the upgrade notes in [docs/UPDATING.md](docs/UPDATING.md).
 
 ### Release verification
 
-The CI release candidate is built once for amd64 and arm64. Both platforms must pass smoke tests and fixed HIGH/CRITICAL vulnerability gates before digest-preserving promotion. See [updating and rollback](docs/UPDATING.md).
+The CI release candidate is built once for amd64 and arm64. CI compares Node 24 and 26 Alpine candidates (including Alpine 3.22 while supported). Both platforms must pass smoke tests and zero HIGH/CRITICAL gates, including unfixed findings. Eligible candidates are ranked by MEDIUM, LOW, UNKNOWN findings, then LTS preference. No eligible candidate means no publication. See [updating and rollback](docs/UPDATING.md).

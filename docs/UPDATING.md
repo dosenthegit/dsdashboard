@@ -8,7 +8,7 @@
 - Deploy with `compose.hub.yaml` (existing image-based Compose file). Back up `.env`, `site/` and `data/`.
 - Run `./scripts/update.sh` in the deployment directory to pull, archive persistent content, restart, and check health.
 - The script does not automatically roll back; if it fails, inspect `docker compose -f compose.hub.yaml logs --tail=100`.
-- The Dockerfile pins an exact Node/Alpine tag. Re-check that tag on Docker Hub before building (it could not be verified when 4.3.1 was prepared) and let Dependabot/Trivy drive base-image bumps. A floating tag such as `node:24-alpine` keeps Node's major version fixed but follows minor/patch and Alpine updates within the image tag's underlying Alpine line. Re-evaluate base version before Node 24 end-of-life (April 2028).
+- Local builds default to `node:24-alpine`. CI resolves official Node 24 and 26 Alpine candidates to immutable digests, builds and scans both architectures, and selects the safest eligible candidate.
 - Rebuilding without cache does not necessarily update pinned application packages. Review dependency security notices separately.
 
 ## Upgrading to 4.0.0
@@ -56,7 +56,7 @@ Note: in 4.0.0 HTTP 4xx/5xx now report Offline by default. For health endpoints 
 
 ## Upgrading from 4.3.0 (and 4.2.x) to 4.3.1
 
-4.3.1 is a **release candidate**: nothing has been tagged or published. 4.3.0 remains the baseline.
+These notes describe changes introduced in 4.3.1 and retained in 4.3.2. Version 4.3.2 is the current release candidate; verify publication before deployment.
 
 1. **Back up first** with `scripts/update.sh` (see below) - it stops the container for a consistent snapshot, writes a `.sha256` and verifies the archive. Coming from 4.2.x, also read "Upgrading from 4.2.x to 4.3.0" above (uid 1000, bind address).
 2. Deploy as usual. Config, history, incidents, backups, sessions and password hashes keep working; no manual migration.
@@ -95,6 +95,6 @@ Automatic backups are `config-YYYYMMDD-HHMMSS-mmm.json` and are pruned by `BACKU
 
 ## 4.3.2 candidate promotion and rollback
 
-CI exports a multi-platform OCI archive with SBOM and provenance, loads each platform for smoke and scan checks, and verifies its config digest. Publication uses Skopeo `copy --all --preserve-digests` and compares registry index digests. No rebuild occurs in the publish job. Registry compatibility and exact digest preservation must pass CI before release. If one registry succeeds and another fails, stop and restore affected tags to their previously recorded index digests; do not rebuild. Record previous digests before promotion. For application rollback, stop the container, retain copies of site/data and restart using the previous immutable 4.3.1 image digest. No application schema change is introduced. Upgrade and rollback smoke tests remain outstanding.
+CI exports a multi-platform OCI archive with SBOM and provenance, loads each platform for smoke and scan checks, and verifies its config digest. Publication uses Skopeo `copy --all --preserve-digests` and compares registry index digests. No rebuild occurs in the publish job. Registry compatibility and exact digest preservation must pass CI before release. If one registry succeeds and another fails, stop and restore affected tags to their previously recorded index digests; do not rebuild. Record previous digests before promotion. For application rollback, stop the container, retain copies of site/data and restart using the previous known-good published image digest. No application schema change is introduced. Upgrade and rollback smoke tests remain outstanding.
 
-The existing Node base tag is retained because registry access was unavailable during preparation. Alpine packages are upgraded at build time. npm/npx/corepack and global modules are removed from the final filesystem; inherited base layers can still contain them. Dependabot tracks the base tag. Both architecture scans must pass.
+CI compares official Node 24 and 26 Alpine candidates, including Alpine 3.22 variants. Alpine packages are upgraded at build time. npm/npx/corepack and global modules are removed from the final filesystem; inherited base layers can still contain them. Both architectures must pass zero HIGH/CRITICAL gates, including unfixed findings. Eligible candidates are ranked by MEDIUM, LOW and UNKNOWN findings, then LTS preference. No eligible candidate means no publication.

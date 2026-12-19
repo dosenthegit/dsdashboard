@@ -2,8 +2,6 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_call:
     inputs:
       full_rebuild:
@@ -76,8 +74,13 @@ jobs:
           shellcheck -S warning scripts/*.sh start.sh check-services.sh
 
   candidate:
-    name: Build once and verify both platforms
+    name: Verify ${{ matrix.base }}
     needs: [test, compose-and-scripts]
+    strategy:
+      fail-fast: false
+      matrix:
+        base: [24-alpine, 26-alpine, 24-alpine3.22, 26-alpine3.22]
+    continue-on-error: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -86,9 +89,19 @@ jobs:
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - run: sudo apt-get update && sudo apt-get install -y skopeo
+      - name: Resolve immutable base image
+        id: base
+        env:
+          BASE_TAG: ${{ matrix.base }}
+        run: |
+          set -euo pipefail
+          ref="docker.io/library/node:$BASE_TAG"
+          digest=$(skopeo inspect --raw "docker://$ref" | sha256sum | cut -d' ' -f1)
+          echo "ref=$ref@sha256:$digest" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
+          build-args: BASE_IMAGE=${{ steps.base.outputs.ref }}
           platforms: linux/amd64,linux/arm64
           pull: true
           no-cache: ${{ inputs.full_rebuild || false }}
@@ -117,7 +130,7 @@ jobs:
           TRIVY_IMAGE_SRC: docker
         with:
           image-ref: dsdashboard-ci:amd64
-          severity: HIGH,CRITICAL
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
           ignore-unfixed: false
           exit-code: '0'
           format: json
@@ -133,7 +146,7 @@ jobs:
           TRIVY_IMAGE_SRC: docker
         with:
           image-ref: dsdashboard-ci:arm64
-          severity: HIGH,CRITICAL
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
           ignore-unfixed: false
           exit-code: '0'
           format: json
@@ -141,7 +154,7 @@ jobs:
           trivyignores: .trivyignore
           scanners: vuln
           cache: false
-      - name: Mandatory fixed-vulnerability gates
+      - name: Validate scan identity
         run: |
           set -euo pipefail
           for arch in amd64 arm64; do
@@ -157,7 +170,7 @@ jobs:
         with:
           image-ref: dsdashboard-ci:amd64
           severity: HIGH,CRITICAL
-          ignore-unfixed: true
+          ignore-unfixed: false
           exit-code: '1'
           trivyignores: .trivyignore
           format: table
@@ -173,7 +186,7 @@ jobs:
         with:
           image-ref: dsdashboard-ci:arm64
           severity: HIGH,CRITICAL
-          ignore-unfixed: true
+          ignore-unfixed: false
           exit-code: '1'
           trivyignores: .trivyignore
           format: table
@@ -183,12 +196,37 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: candidate-scan-reports
+          name: candidate-scan-reports-${{ matrix.base }}
           path: reports/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: verified-candidate
+          name: verified-candidate-${{ matrix.base }}
           path: |
             /tmp/candidate.tar
             /tmp/candidate.sha256
+          if-no-files-found: error
+
+  select:
+    name: Select safest verified Alpine candidate
+    needs: candidate
+    if: ${{ !cancelled() && needs.candidate.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: candidate-scan-reports-*
+          path: /tmp/scans
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: verified-candidate-*
+          path: /tmp/candidates
+      - name: Rank verified candidates
+        run: python3 scripts/select-candidate.py /tmp/scans /tmp/candidates /tmp/winner
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-candidate
+          path: /tmp/winner/
           if-no-files-found: error

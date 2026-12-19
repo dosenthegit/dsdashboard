@@ -1,2 +1,1 @@
-# Justified exceptions for the Trivy scan. One CVE id per line, each with a comment saying why and until when.
-# Empty on purpose: HIGH/CRITICAL findings with an available fix must be fixed by bumping the base image (Dependabot).
+# Intentionally empty: no vulnerability exceptions.
