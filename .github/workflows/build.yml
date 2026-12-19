@@ -27,10 +27,13 @@ concurrency:
 jobs:
   test:
     uses: ./.github/workflows/ci.yml
+    with:
+      full_rebuild: ${{ github.event_name == 'schedule' || inputs.full_rebuild == true }}
 
   publish:
     name: Publish Docker Hub and GHCR (amd64 + arm64)
     needs: test
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -82,21 +85,26 @@ jobs:
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-      - name: Build and publish multi-platform images
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          context: .
-          file: ./Dockerfile
-          platforms: linux/amd64,linux/arm64
-          pull: true
-          no-cache: ${{ github.event_name == 'schedule' || inputs.full_rebuild == true }}
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          sbom: true
-          provenance: mode=max
+          name: verified-candidate
+          path: /tmp/verified
+      - name: Promote verified OCI archive without rebuilding
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y skopeo
+          cd /tmp/verified
+          "$GITHUB_WORKSPACE/scripts/verify-candidate.sh" archive
+          test -n "$TAGS"
+          expected=$(skopeo inspect --raw oci-archive:candidate.tar | sha256sum | cut -d' ' -f1)
+          while IFS= read -r tag; do
+            test -n "$tag" || continue
+            skopeo copy --all --preserve-digests oci-archive:candidate.tar "docker://$tag"
+            actual=$(skopeo inspect --raw "docker://$tag" | sha256sum | cut -d' ' -f1)
+            "$GITHUB_WORKSPACE/scripts/verify-candidate.sh" digest "$expected" "$actual"
+          done <<< "$TAGS"
       - name: Update Docker Hub Overview from README
         if: github.ref == 'refs/heads/main'
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0

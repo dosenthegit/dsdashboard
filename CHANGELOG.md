@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.3.2 — release candidate
+
+- Fix clean-checkout Compose validation with a temporary protected `.env` and missing-password checks.
+- Upgrade Alpine packages and remove unused global package managers from the runtime filesystem.
+- Build an OCI candidate once, smoke-test both architectures and require Trivy gates before digest-preserving promotion.
+- Extend smoke checks for non-root, read-only runtime and ICMP.
+
+
 ## V4.3.1 - Release candidate (not tagged, not published)
 
 Implements the cross-review findings F01-F15, N01-N16 and C01-C07. See `docs/UPDATING.md` ("Upgrading from 4.3.0 ... to 4.3.1") for behaviour changes.

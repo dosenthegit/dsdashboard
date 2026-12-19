@@ -1,6 +1,6 @@
 {
   "name": "dsdashboard",
-  "version": "4.3.1",
+  "version": "4.3.2",
   "private": true,
   "description": "Self-hosted service dashboard with live health checks, history, icons, backups and optional private view",
   "scripts": {

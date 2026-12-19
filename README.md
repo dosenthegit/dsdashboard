@@ -90,3 +90,7 @@ For reverse proxy deployments, set `TRUST_PROXY=1` and `TRUSTED_PROXY_CIDRS` to 
 ## What is new in 4.3.1
 
 Reliability and security release on top of 4.3.0: revision-checked configuration saves (no lost updates between browsers, tabs or restore), one monitor owner per data directory, bounded and persistent notifications, an uptime history that no longer counts maintenance/unknown as downtime, hardened icon proxy, session-aware live streams, asynchronous versioned password hashing, a redirect policy for checks, and consistent backup/restore scripts. See [CHANGELOG.md](CHANGELOG.md) and the upgrade notes in [docs/UPDATING.md](docs/UPDATING.md).
+
+### Release verification
+
+The CI release candidate is built once for amd64 and arm64. Both platforms must pass smoke tests and fixed HIGH/CRITICAL vulnerability gates before digest-preserving promotion. See [updating and rollback](docs/UPDATING.md).

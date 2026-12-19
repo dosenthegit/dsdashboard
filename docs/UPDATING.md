@@ -92,3 +92,9 @@ Archives are `0600`, contain `.env` and password hashes - store them like a secr
 ### Backups of the config
 
 Automatic backups are `config-YYYYMMDD-HHMMSS-mmm.json` and are pruned by `BACKUP_MAX_FILES`; manual backups end in `-manual.json` and are **never** pruned automatically.
+
+## 4.3.2 candidate promotion and rollback
+
+CI exports a multi-platform OCI archive with SBOM and provenance, loads each platform for smoke and scan checks, and verifies its config digest. Publication uses Skopeo `copy --all --preserve-digests` and compares registry index digests. No rebuild occurs in the publish job. Registry compatibility and exact digest preservation must pass CI before release. If one registry succeeds and another fails, stop and restore affected tags to their previously recorded index digests; do not rebuild. Record previous digests before promotion. For application rollback, stop the container, retain copies of site/data and restart using the previous immutable 4.3.1 image digest. No application schema change is introduced. Upgrade and rollback smoke tests remain outstanding.
+
+The existing Node base tag is retained because registry access was unavailable during preparation. Alpine packages are upgraded at build time. npm/npx/corepack and global modules are removed from the final filesystem; inherited base layers can still contain them. Dependabot tracks the base tag. Both architecture scans must pass.

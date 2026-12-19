@@ -1,11 +1,15 @@
-# Node.js is pinned to an exact version (currently the 26.x line). For fully reproducible builds also pin the digest:
-#   docker buildx imagetools inspect node:26.3.0-alpine3.22   ->   FROM node:26.3.0-alpine3.22@sha256:<digest>
+# Exact existing Node tag retained pending registry verification. Dependabot tracks this FROM.
+FROM node:26.3.0-alpine3.22@sha256:<digest>
 # Dependabot (.github/dependabot.yml) proposes tag/digest updates automatically; the Trivy scan in CI reports known
 # vulnerabilities of the base image. The application itself has no npm dependencies.
 FROM node:26.3.0-alpine3.22
 
 # bash/curl/jq are no longer needed: monitoring runs inside the Node process.
-RUN apk add --no-cache iputils tzdata
+RUN apk upgrade --no-cache \
+    && apk add --no-cache iputils tzdata \
+    && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+       /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+    && test ! -e /usr/local/lib/node_modules
 
 ENV TZ=Europe/Stockholm
 ENV NODE_ENV=production
