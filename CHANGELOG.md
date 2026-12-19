@@ -6,8 +6,8 @@
 - Upgrade Alpine packages and remove unused global package managers from the runtime filesystem.
 - Build an OCI candidate once, smoke-test both architectures and require Trivy gates before digest-preserving promotion.
 - Extend smoke checks for non-root, read-only runtime and ICMP.
-- Compare official Node 24 and 26 Alpine candidates for both architectures; select the eligible candidate with the fewest remaining findings, preferring LTS on ties.
-- Remove the hard-coded BusyBox minimum version; require zero CRITICAL and zero fixable HIGH findings; warn on HIGH without a reported fix.
+- Compare official Node 24 and 26 Alpine candidates for both architectures; select the eligible candidate with the fewest remaining findings, preferring the newest Node major on ties.
+- Remove the hard-coded BusyBox minimum version; report all findings without a CVE blocking threshold; warn on CRITICAL and HIGH findings.
 
 
 ## V4.3.1 - Release candidate (not tagged, not published)

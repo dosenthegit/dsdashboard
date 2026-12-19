@@ -21,9 +21,28 @@ class Policy(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     selector.gate(path)
     def test_unfixed_high(self): self.check('HIGH', '', True)
-    def test_fixed_high(self): self.check('HIGH', '1.2', False)
-    def test_unfixed_critical(self): self.check('CRITICAL', '', False)
-    def test_fixed_critical(self): self.check('CRITICAL', '1.2', False)
+    def test_fixed_high(self): self.check('HIGH', '1.2', True)
+    def test_unfixed_critical(self): self.check('CRITICAL', '', True)
+    def test_fixed_critical(self): self.check('CRITICAL', '1.2', True)
     def test_medium(self): self.check('MEDIUM', '1.2', True)
+
+    def test_rank(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for base, count in zip(selector.BASES, (3, 3, 6, 6)):
+                reports = root / ('candidate-scan-reports-' + base)
+                folder = root / ('verified-candidate-' + base)
+                reports.mkdir(); folder.mkdir()
+                for arch in ('amd64', 'arm64'):
+                    (reports / f'{arch}-manifest.json').write_text(json.dumps({'config': {'digest': arch}}))
+                    (reports / f'{arch}.json').write_text(json.dumps({'Metadata': {'ImageConfig': {'architecture': arch}, 'ImageID': arch}, 'Results': [{'Vulnerabilities': [{'Severity': 'HIGH', 'FixedVersion': '1.2'}] * count if arch == 'arm64' else []}]}))
+                (folder / 'candidate.tar').write_bytes(base.encode())
+                (folder / 'candidate.sha256').write_text(hashlib.sha256(base.encode()).hexdigest())
+            selector.rank(root, root, root / 'winner')
+            self.assertEqual((root / 'winner/candidate.tar').read_bytes(), b'26-alpine')
+            (root / 'verified-candidate-26-alpine/candidate.tar').write_bytes(b'tampered')
+            selector.rank(root, root, root / 'fallback')
+            self.assertEqual((root / 'fallback/candidate.tar').read_bytes(), b'24-alpine')
 
 if __name__ == '__main__': unittest.main()

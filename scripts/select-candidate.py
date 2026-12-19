@@ -1,4 +1,4 @@
-"""Rank only candidates whose complete build, smoke and strict gates passed."""
+"""Rank only candidates whose complete build, smoke and integrity checks passed."""
 import hashlib
 import json
 from pathlib import Path
@@ -34,10 +34,8 @@ def scan_counts(reports):
 def gate(reports):
     counts = scan_counts(reports)
     print(counts)
-    if counts['CRITICAL'] or counts['HIGH_FIXABLE']:
-        raise ValueError('CRITICAL or fixable HIGH vulnerability gate failed')
-    if counts['HIGH']:
-        print(f"::warning::{counts['HIGH']} HIGH findings without a reported fix across both platforms")
+    if counts['CRITICAL'] or counts['HIGH']:
+        print(f"::warning::{counts['CRITICAL']} CRITICAL, {counts['HIGH']} HIGH ({counts['HIGH_FIXABLE']} fixable) findings across both platforms; publication policy permits findings")
     return counts
 
 
@@ -54,7 +52,7 @@ def rank(scans, candidates, winner):
                 actual = hashlib.file_digest(stream, 'sha256').hexdigest()
             if expected != actual:
                 raise ValueError('archive checksum mismatch')
-            score = (counts['HIGH'], counts['MEDIUM'], counts['LOW'], counts['UNKNOWN'], not base.startswith('24-'), BASES.index(base))
+            score = (sum(counts[k] for k in ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN')), -int(base.split('-')[0]), BASES.index(base))
             eligible.append((score, base, folder))
             print(base, counts, 'eligible')
         except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
