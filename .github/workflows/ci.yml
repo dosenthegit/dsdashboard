@@ -91,11 +91,12 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           pull: true
-          no-cache: ${{ inputs.full_rebuild }}
+          no-cache: ${{ inputs.full_rebuild || false }}
           outputs: type=oci,dest=/tmp/candidate.tar
           sbom: true
           provenance: mode=max
       - name: Load and smoke test exact platform configs
+        id: platform_smoke
         run: |
           set -euo pipefail
           mkdir -p reports
@@ -164,7 +165,7 @@ jobs:
           scanners: vuln
           cache: false
       - name: Trivy ARM64 mandatory gate
-        if: ${{ !cancelled() && (success() || failure()) }}
+        if: ${{ !cancelled() && steps.platform_smoke.outcome == 'success' }}
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
         env:
           TRIVY_PLATFORM: linux/arm64
