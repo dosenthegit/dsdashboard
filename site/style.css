@@ -34,6 +34,11 @@ body.light-theme {
     --muted: #475569;
     --muted-strong: #334155;
     --shadow: 0 24px 70px rgba(15, 23, 42, 0.16);
+    /* Status colours darkened for text contrast on the light background (WCAG AA 4.5:1). */
+    --green: #166534;
+    --red: #be123c;
+    --amber: #92400e;
+    --blue: #1d4ed8;
 }
 
 * {

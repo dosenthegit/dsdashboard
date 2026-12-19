@@ -4,12 +4,19 @@ const http = require("http");
 const net = require("node:net");
 const fs = require("fs");
 const path = require("path");
-const { SITE_DIR, DATA_DIR, CONFIG_PATH, STATUS_PATH, HISTORY_PATH, EVENTS_PATH } = require("./runtime-paths");
 const crypto = require("crypto");
 const zlib = require("zlib");
+const { SITE_DIR, DATA_DIR, CONFIG_PATH, STATUS_PATH, HISTORY_PATH, EVENTS_PATH } = require("./runtime-paths");
 const monitor = require("./status-checker");
-const { historySummary } = monitor;
+const { historySummary, configStore } = monitor;
 const { publicWebUrl, discoverFavicon, FaviconError } = require("./favicon-fetcher");
+const { sanitizeConfig, clampNumber } = require("./config-schema");
+const { readJsonBody, httpError } = require("./http-body");
+const { writeJsonAtomic, writeFileAtomic } = require("./fs-atomic");
+const passwords = require("./password");
+const { createIconService, IconError } = require("./icon-service");
+const { createStreamHub } = require("./sse");
+const { renderMetrics } = require("./metrics");
 
 const PORT = Number(process.env.PORT || 3000);
 const SAMPLE_DIR = path.join(__dirname, "defaults");
@@ -17,7 +24,6 @@ const PUBLIC_DIR = process.env.PUBLIC_DIR || path.join(__dirname, "public");
 const BACKUP_DIR = process.env.BACKUP_DIR || path.join(DATA_DIR, "backups");
 const SECURITY_PATH = process.env.SECURITY_PATH || path.join(DATA_DIR, "security.json");
 const ICON_CACHE_DIR = path.join(DATA_DIR, "icon-cache");
-const ICON_INDEX_FILE = path.join(ICON_CACHE_DIR, "catalog.json");
 const FAVICON_DIR = path.join(DATA_DIR, "favicon-cache");
 const FAVICON_INDEX = path.join(FAVICON_DIR, "index.json");
 // Enabled by default. Explicit false (or an invalid value) disables outbound favicon fetches.
@@ -28,31 +34,33 @@ const FAVICON_MAX_FILES = 300;
 let activeFaviconFetches = 0;
 const faviconInFlight = new Map();
 const BACKUP_MAX_FILES = clampNumber(Number(process.env.BACKUP_MAX_FILES || 100), 5, 1000);
-// Override with a tag or commit (…/dashboard-icons@<sha>) to stop following the moving main branch.
-const DASHBOARD_ICON_ORIGIN = String(process.env.DASHBOARD_ICON_ORIGIN || "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@main").replace(/\/+$/, "");
+// Pinned to an immutable commit of homarr-labs/dashboard-icons (verified: tree.json and svg/ png/ webp/ exist there).
+// Override with DASHBOARD_ICON_ORIGIN to follow another tag/commit or a mirror.
+const DEFAULT_ICON_COMMIT = "a3b1928ca23eb004d33577c7473474aeb0d58bef";
+const DASHBOARD_ICON_ORIGIN = String(process.env.DASHBOARD_ICON_ORIGIN || `https://raw.githubusercontent.com/homarr-labs/dashboard-icons/${DEFAULT_ICON_COMMIT}`).replace(/\/+$/, "");
 const ICON_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ICON_FORMATS = new Set(["svg", "png", "webp"]);
-let iconCatalogInFlight = null;
-const COOKIE_SECURE = String(process.env.COOKIE_SECURE || "false").toLowerCase() === "true";
+// true | false | auto. auto = Secure only when the request really arrived over HTTPS (direct TLS, or a trusted proxy).
+const COOKIE_SECURE_MODE = (() => {
+    const value = String(process.env.COOKIE_SECURE || "auto").trim().toLowerCase();
+    if (["true", "false", "auto"].includes(value)) return value;
+    console.warn(JSON.stringify({ level: "warn", event: "cookie_secure_invalid", value: value.slice(0, 20), using: "auto" }));
+    return "auto";
+})();
 const DEFAULT_TIMEOUT_MINUTES = clampNumber(Number(process.env.SESSION_TIMEOUT_MINUTES || 30), 10, 480);
-const MAX_JSON_BYTES = 1024 * 1024;
 const MIN_PASSWORD_LENGTH = 16;
 const SESSION_COOKIE = "dashboard_session";
 const APP_VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf8")).version || "0.0.0"; } catch (_) { return "0.0.0"; } })();
 const STATUS_INTERVAL_SECONDS = Number(process.env.STATUS_INTERVAL ?? 60);
 const MONITOR_ENABLED = process.env.DASHBOARD_MONITOR !== "false" && STATUS_INTERVAL_SECONDS > 0;
 // Number of trusted reverse-proxy hops in front of the app (0 = none). "true" means 1.
-// Only accept forwarded headers from explicitly trusted immediate peers.
-// CIDR entries are supported for IPv4 and IPv6; hop count alone is not a trust boundary.
+// Forwarded headers are only accepted from explicitly trusted immediate peers (TRUSTED_PROXY_CIDRS).
 const TRUSTED_PROXY_CIDRS = String(process.env.TRUSTED_PROXY_CIDRS || "").split(",").map(x => x.trim()).filter(Boolean);
 const TRUST_PROXY_HOPS = (() => { const v = String(process.env.TRUST_PROXY || "0").toLowerCase(); if (v === "true") return 1; const n = Number(v); return Number.isInteger(n) && n > 0 && n <= 5 ? n : 0; })();
 const METRICS_TOKEN = String(process.env.METRICS_TOKEN || "");
 const PUBLIC_STATUS_PAGE = String(process.env.PUBLIC_STATUS_PAGE || "false").toLowerCase() === "true";
-const MAX_STREAMS = 50;
-const streams = new Set();
-const globalFailures = [];
 const staticCache = new Map();
-const CONFIG_SCHEMA_VERSION = 1;
+const staticCompressing = new Map();
 
 const MIME_TYPES = new Map([
     [".html", "text/html; charset=utf-8"],
@@ -68,23 +76,26 @@ const MIME_TYPES = new Map([
 ]);
 
 const sessions = new Map();
-const loginAttempts = new Map();
-
-function logEvent(event, fields = {}) {
-    console.log(JSON.stringify({ time: new Date().toISOString(), event, ...fields }));
-}
-
-ensureStartupFiles();
-setInterval(cleanExpiredSessions, 60 * 1000).unref();
-const monitorHandle = MONITOR_ENABLED ? monitor.startMonitor(STATUS_INTERVAL_SECONDS) : null;
-monitor.bus.on("update", payload => {
-    for (const stream of streams) stream.write(`event: status\ndata: ${JSON.stringify({ checkedAt: payload.checkedAt })}\n\n`);
+const streamHub = createStreamHub({ maxStreams: 50, maxPerKey: Number(process.env.SSE_MAX_PER_CLIENT || 5) });
+const iconService = createIconService({
+    cacheDir: ICON_CACHE_DIR, origin: DASHBOARD_ICON_ORIGIN, concurrency: 4,
+    log: (event, detail) => logEvent("icon_" + event, { detail: String(detail).slice(0, 120) })
 });
-setInterval(() => { for (const stream of streams) stream.write(": keep-alive\n\n"); }, 25000).unref();
 
+// Log values are single-line, length-limited and free of control characters (log injection / noise).
+function logClean(value) { return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, "?").slice(0, 200) : value; }
+function logEvent(event, fields = {}) {
+    const safe = {};
+    for (const [key, value] of Object.entries(fields)) safe[key] = logClean(value);
+    console.log(JSON.stringify({ time: new Date().toISOString(), event, ...safe }));
+}
+const writeJson = (file, data, mode) => writeJsonAtomic(file, data, { mode });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Request routing
 const server = http.createServer(async (req, res) => {
     try {
-        setSecurityHeaders(res);
+        setSecurityHeaders(req, res);
 
         const parsedUrl = new URL(req.url, `http://${req.headers.host || "localhost"}`);
         let pathname;
@@ -94,41 +105,32 @@ const server = http.createServer(async (req, res) => {
         if (pathname === "/metrics") { handleMetrics(req, res); return; }
         if (PUBLIC_STATUS_PAGE && (pathname === "/status" || pathname === "/status/")) { servePublicStatus(req, res); return; }
 
-        if (pathname.startsWith("/favicons/")) {
-            await serveCachedFavicon(req, res, pathname);
-            return;
-        }
-        if (pathname.startsWith("/icons/")) {
-            await serveDashboardIcon(req, res, pathname);
-            return;
-        }
-        if (pathname.startsWith("/api/")) {
-            await handleApi(req, res, pathname);
-            return;
-        }
+        if (pathname.startsWith("/favicons/")) { await serveCachedFavicon(req, res, pathname); return; }
+        if (pathname.startsWith("/icons/")) { await serveDashboardIcon(req, res, pathname); return; }
+        if (pathname.startsWith("/api/")) { await handleApi(req, res, pathname); return; }
 
         await serveStatic(req, res, pathname);
     } catch (error) {
-        const status = Number(error.status || 500);
-        if (status >= 500) {
-            console.error(error);
-        }
-        sendJson(res, status, { error: status >= 500 ? "Internal server error" : error.message });
+        // Errors created with httpError() carry an explicit status and a message that is safe to show. Anything else
+        // (file system errors, bugs) is logged and reported generically so paths and internals never leak.
+        const explicit = Number.isInteger(error.status);
+        const status = explicit ? error.status : 500;
+        if (!explicit) console.error(error);
+        if (res.headersSent) { try { res.end(); } catch (_) { /* gone */ } return; }
+        const headers = {};
+        if (error.retryAfter) headers["Retry-After"] = String(error.retryAfter);
+        if (status === 413) headers["Connection"] = "close";
+        const payload = { error: explicit ? error.message : "Internal server error" };
+        if (explicit && error.code) payload.code = error.code;
+        if (explicit && error.current?.revision) payload.currentRevision = error.current.revision;
+        sendJson(res, status, payload, headers);
     }
 });
 
-server.listen(PORT, () => {
-    console.log(`Dashboard server ${APP_VERSION} listening on port ${PORT}`);
-    if (TRUST_PROXY_HOPS) console.log(`Proxy IP handling: ${TRUST_PROXY_HOPS} hop(s), ${TRUSTED_PROXY_CIDRS.length} trusted CIDR(s)`);
-    console.log(`Site directory: ${SITE_DIR}`);
-    console.log(`Config path: ${CONFIG_PATH}`);
-    console.log(`Backup directory: ${BACKUP_DIR}`);
-});
-
 async function handleApi(req, res, pathname) {
-    if (req.method === "GET" && pathname === "/api/health") {
-        const health = monitor.monitorHealth();
-        sendJson(res, health.healthy ? 200 : 503, { healthy: health.healthy, version: APP_VERSION, monitor: health });
+    if ((req.method === "GET" || req.method === "HEAD") && pathname === "/api/health") {
+        const health = getHealth();
+        sendJson(res, health.healthy ? 200 : 503, { healthy: health.healthy, status: health.healthy ? "ok" : "degraded", version: APP_VERSION, monitor: health.monitor, problems: health.problems });
         return;
     }
     if (req.method === "GET" && pathname === "/api/version") {
@@ -136,15 +138,20 @@ async function handleApi(req, res, pathname) {
         return;
     }
     if (req.method === "GET" && ["/api/config", "/api/status", "/api/history", "/api/incidents", "/api/stream"].includes(pathname)) {
-        if (loadSecurityConfig().privateView && !getSession(req)) {
+        const session = getSession(req);
+        if (loadSecurityConfig().privateView && !session) {
             sendJson(res, 401, { error: "Private dashboard: sign in to view services." });
             return;
         }
-        if (pathname === "/api/config") sendJson(res, 200, { config: readJsonFile(CONFIG_PATH, { sections: [] }) });
-        if (pathname === "/api/status") sendJson(res, 200, { status: readJsonFile(STATUS_PATH, {}) });
+        if (pathname === "/api/config") {
+            const view = configStore.view();
+            res.setHeader("ETag", `"${view.revision}"`);
+            sendJson(res, 200, { config: view.config, revision: view.revision, saveId: view.saveId, editable: view.editable !== false, degraded: view.degraded, state: view.state });
+        }
+        if (pathname === "/api/status") sendJson(res, 200, { status: readJsonFile(STATUS_PATH, {}), configRevision: configStore.revision() });
         if (pathname === "/api/history") sendJson(res, 200, { history: historySummary(MONITOR_ENABLED ? monitor.getHistory() : readJsonFile(HISTORY_PATH, { services: {} })) });
         if (pathname === "/api/incidents") sendJson(res, 200, { events: readJsonFile(EVENTS_PATH, []).slice(-50).reverse() });
-        if (pathname === "/api/stream") openStream(req, res);
+        if (pathname === "/api/stream") openStream(req, res, session);
         return;
     }
 
@@ -170,9 +177,14 @@ async function handleApi(req, res, pathname) {
 
     if (req.method === "POST" && pathname === "/api/logout") {
         const sid = getCookie(req, SESSION_COOKIE);
-        if (sid) sessions.delete(sid);
+        const session = sid ? getSession(req) : null;
+        if (session) {
+            // A logout is a state change: it needs the CSRF token so a third-party page cannot sign the user out.
+            if (!requireCsrf(req, res, session)) return;
+            endSession(sid);
+        }
         logEvent("logout", { ip: getClientIp(req) });
-        clearSessionCookie(res);
+        clearSessionCookie(req, res);
         sendJson(res, 200, { success: true });
         return;
     }
@@ -196,8 +208,8 @@ async function handleApi(req, res, pathname) {
     }
 
     if (req.method === "GET" && pathname === "/api/icon-catalog") {
-        const catalog = await getIconCatalog();
-        sendJson(res, 200, catalog);
+        const { icons, formats, cached, stale, unavailable } = await iconService.catalog();
+        sendJson(res, 200, { icons, formats, cached, ...(stale ? { stale } : {}), ...(unavailable ? { unavailable } : {}) });
         return;
     }
 
@@ -226,19 +238,44 @@ async function handleApi(req, res, pathname) {
 
     if (req.method === "POST" && pathname === "/api/backup") {
         if (!requireCsrf(req, res, session)) return;
-        const backup = createBackup();
+        const backup = await configStore.runExclusive(async () => createBackup({ manual: true }));
+        logEvent("backup_created", { ip: getClientIp(req), backup: backup.name });
         sendJson(res, 200, { success: true, ...backup });
+        return;
+    }
+
+    if (req.method === "POST" && pathname === "/api/monitor/run") {
+        if (!requireCsrf(req, res, session)) return;
+        if (!MONITOR_ENABLED) { sendJson(res, 409, { error: "Built-in monitoring is disabled (STATUS_INTERVAL=0 or DASHBOARD_MONITOR=false).", code: "monitor_disabled" }); return; }
+        if (!monitor.isOwner()) { sendJson(res, 409, { error: "This process does not currently own monitoring (starting up, or another process holds the lock).", code: "monitor_not_owner" }); return; }
+        const now = Date.now();
+        if (session.lastManualRun && now - session.lastManualRun < 5000) { sendJson(res, 429, { error: "A check was requested a moment ago." }, { "Retry-After": "5" }); return; }
+        session.lastManualRun = now;
+        const outcome = await monitor.requestRun({ reason: "manual" });
+        outcome.result.catch(error => logEvent("manual_run_failed", { error: String(error.message).slice(0, 120) }));
+        logEvent("monitor_run_requested", { ip: getClientIp(req), state: outcome.state });
+        sendJson(res, 202, { success: true, state: outcome.state });
         return;
     }
 
     if (req.method === "POST" && pathname === "/api/save-config") {
         if (!requireCsrf(req, res, session)) return;
         const body = await readJsonBody(req);
-        const sanitized = sanitizeConfig(body);
-        createBackup({ automatic: true });
-        writeJsonAtomic(CONFIG_PATH, sanitized, 0o644);
+        const { baseRevision, saveId, config: candidate } = unwrapSave(req, body);
+        const done = configStore.view();
+        // A retry of a save that already committed (lost response) is acknowledged without a second write.
+        if (saveId && done.saveId === saveId) {
+            sendJson(res, 200, { success: true, config: done.config, revision: done.revision, saveId, alreadyApplied: true });
+            return;
+        }
+        const sanitized = sanitizeConfig(candidate);
+        const result = await configStore.mutate({
+            baseRevision, saveId,
+            compute: () => sanitized,
+            beforeCommit: () => createBackup({ automatic: true })
+        });
         logEvent("config_saved", { ip: getClientIp(req), sections: sanitized.sections.length });
-        sendJson(res, 200, { success: true, config: sanitized });
+        sendJson(res, 200, { success: true, config: result.config, revision: result.revision, saveId: saveId || null, ...(result.warnings.length ? { warnings: result.warnings } : {}) });
         return;
     }
 
@@ -246,16 +283,19 @@ async function handleApi(req, res, pathname) {
         if (!requireCsrf(req, res, session)) return;
         const body = await readJsonBody(req);
         const name = String(body.name || "");
+        const { baseRevision, saveId } = unwrapSave(req, body, false);
         const file = backupPath(name);
         if (!file || !fs.existsSync(file)) {
             sendJson(res, 404, { error: "Backup not found" });
             return;
         }
-        const config = sanitizeConfig(readJsonFile(file, null));
-        createBackup({ automatic: true });
-        writeJsonAtomic(CONFIG_PATH, config, 0o644);
+        const result = await configStore.mutate({
+            baseRevision, saveId, allowCorrupt: true,
+            compute: () => sanitizeConfig(readJsonFile(file, null)),
+            beforeCommit: () => createBackup({ automatic: true })
+        });
         logEvent("config_restored", { ip: getClientIp(req), backup: name });
-        sendJson(res, 200, { success: true, config });
+        sendJson(res, 200, { success: true, config: result.config, revision: result.revision, saveId: saveId || null });
         return;
     }
 
@@ -264,7 +304,7 @@ async function handleApi(req, res, pathname) {
         const backup = backupPath(previewMatch[1]);
         if (!backup || !fs.existsSync(backup)) { sendJson(res, 404, { error: "Backup not found" }); return; }
         const saved = sanitizeConfig(readJsonFile(backup, null));
-        const current = sanitizeConfig(readJsonFile(CONFIG_PATH, { sections: [] }));
+        const current = sanitizeConfig(configStore.view().config);
         const summarize = config => ({ sections: config.sections.length, services: config.sections.reduce((sum, sec) => sum + sec.items.length, 0) });
         sendJson(res, 200, { backup: summarize(saved), current: summarize(current), valid: true });
         return;
@@ -272,7 +312,8 @@ async function handleApi(req, res, pathname) {
 
     const backupMatch = pathname.match(/^\/api\/backup\/([^/]+)$/);
     if (backupMatch) {
-        const name = decodeURIComponent(backupMatch[1]);
+        const name = backupMatch[1];
+        if (req.method === "DELETE" && !requireCsrf(req, res, session)) return; // auth + CSRF before any existence check
         const file = backupPath(name);
         if (!file || !fs.existsSync(file)) {
             sendJson(res, 404, { error: "Backup not found" });
@@ -290,7 +331,6 @@ async function handleApi(req, res, pathname) {
         }
 
         if (req.method === "DELETE") {
-            if (!requireCsrf(req, res, session)) return;
             fs.unlinkSync(file);
             logEvent("backup_deleted", { ip: getClientIp(req), backup: name });
             sendJson(res, 200, { success: true });
@@ -301,11 +341,83 @@ async function handleApi(req, res, pathname) {
     sendJson(res, 404, { error: "Not found" });
 }
 
+// Save/restore envelope. New clients send { config, baseRevision, saveId }; the 4.3.0 shape (configuration at the
+// top level) is still accepted, but a revision is mandatory either way (header If-Match is accepted too).
+function unwrapSave(req, body, wantConfig = true) {
+    const isObject = body && typeof body === "object" && !Array.isArray(body);
+    const header = String(req.headers["if-match"] || "").replace(/^W\//, "").replace(/^"|"$/g, "");
+    const baseRevision = isObject && typeof body.baseRevision === "string" ? body.baseRevision : (header || undefined);
+    const saveId = isObject && typeof body.saveId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(body.saveId) ? body.saveId : null;
+    const config = wantConfig ? (isObject && body.config !== undefined ? body.config : body) : undefined;
+    return { baseRevision, saveId, config };
+}
+
+function getHealth() {
+    const monitorHealth = monitor.monitorHealth();
+    const problems = [...(monitorHealth.problems || [])];
+    const view = configStore.view();
+    if (view.degraded && !problems.some(p => p.code === view.degraded.code)) problems.push({ code: view.degraded.code, message: view.degraded.message });
+    return { healthy: problems.length === 0, problems, monitor: { enabled: monitorHealth.enabled, lastRunAt: monitorHealth.lastRunAt || null, ageSeconds: monitorHealth.ageSeconds ?? null, intervalSeconds: monitorHealth.intervalSeconds ?? null }, notifications: monitorHealth.notifications };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Login, sessions, security settings
+const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_PER_KEY_LIMIT = 8;
+const LOGIN_GLOBAL_LIMIT = 60;
+const LOGIN_MAX_KEYS = 5000;
+const loginAttempts = new Map();
+const globalFailures = [];
+const knownGoodIps = new Map(); // ip key -> last successful login (these may still log in while the global ceiling is hit)
+
+// IPv4 per address, IPv6 per /64 (one customer network = one bucket, so rotating addresses inside it does not help).
+function loginKey(ip) {
+    let value = String(ip || "unknown");
+    if (value.startsWith("::ffff:") && net.isIP(value.slice(7)) === 4) value = value.slice(7);
+    if (net.isIP(value) === 6) {
+        const bytes = ipToBytes(value);
+        if (bytes) return `v6:${bytes.subarray(0, 8).toString("hex")}`;
+    }
+    return value;
+}
+function retryAfterSeconds(times) {
+    if (!times.length) return 60;
+    return Math.max(1, Math.ceil((times[0] + LOGIN_WINDOW_MS - Date.now()) / 1000));
+}
+function loginThrottle(key) {
+    const now = Date.now();
+    const bucket = loginAttempts.has(key) ? key : (loginAttempts.size >= LOGIN_MAX_KEYS ? "overflow" : key);
+    const attempts = (loginAttempts.get(bucket) || []).filter(timestamp => now - timestamp < LOGIN_WINDOW_MS);
+    if (attempts.length) loginAttempts.set(bucket, attempts); else loginAttempts.delete(bucket);
+    if (attempts.length >= LOGIN_PER_KEY_LIMIT) return { limited: true, retryAfter: retryAfterSeconds(attempts) };
+    while (globalFailures.length && globalFailures[0] < now - LOGIN_WINDOW_MS) globalFailures.shift();
+    if (globalFailures.length >= LOGIN_GLOBAL_LIMIT && !knownGoodIps.has(key)) return { limited: true, retryAfter: retryAfterSeconds(globalFailures) };
+    return { limited: false, bucket };
+}
+function registerFailedLogin(bucket) {
+    const attempts = loginAttempts.get(bucket) || [];
+    attempts.push(Date.now());
+    loginAttempts.set(bucket, attempts);
+    globalFailures.push(Date.now());
+    if (globalFailures.length > LOGIN_GLOBAL_LIMIT * 4) globalFailures.splice(0, globalFailures.length - LOGIN_GLOBAL_LIMIT * 4);
+}
+function cleanLoginState() {
+    const now = Date.now();
+    for (const [key, attempts] of loginAttempts) {
+        const fresh = attempts.filter(timestamp => now - timestamp < LOGIN_WINDOW_MS);
+        if (fresh.length) loginAttempts.set(key, fresh); else loginAttempts.delete(key);
+    }
+    for (const [key, time] of knownGoodIps) if (now - time > 24 * 3600000) knownGoodIps.delete(key);
+    if (knownGoodIps.size > 200) for (const key of knownGoodIps.keys()) { knownGoodIps.delete(key); if (knownGoodIps.size <= 150) break; }
+}
+
 async function handleLogin(req, res) {
     const ip = getClientIp(req);
-    if (!allowLoginAttempt(ip) || !allowGlobalLoginAttempt()) {
+    const key = loginKey(ip);
+    const gate = loginThrottle(key);
+    if (gate.limited) {
         logEvent("login_throttled", { ip });
-        sendJson(res, 429, { error: "Too many login attempts. Try again later." });
+        sendJson(res, 429, { error: "Too many login attempts. Try again later." }, { "Retry-After": String(gate.retryAfter) });
         return;
     }
 
@@ -313,21 +425,22 @@ async function handleLogin(req, res) {
     const password = String(body.password || "");
     const security = loadSecurityConfig();
 
-    if (!verifyPassword(password, security.password)) {
-        registerFailedLogin(ip);
-        globalFailures.push(Date.now());
+    if (!await passwords.verifyPassword(password, security.password)) {
+        registerFailedLogin(gate.bucket);
         logEvent("login_failed", { ip });
         sendJson(res, 401, { error: "Invalid password" });
         return;
     }
 
-    clearLoginAttempts(ip);
+    loginAttempts.delete(gate.bucket);
+    knownGoodIps.set(key, Date.now());
+    if (passwords.needsRehash(security.password)) await upgradePasswordHash(password, security.password);
     const sessionTimeoutMinutes = security.sessionTimeoutMinutes || DEFAULT_TIMEOUT_MINUTES;
     const sid = randomToken(32);
     const csrfToken = randomToken(32);
     const expiresAt = Date.now() + sessionTimeoutMinutes * 60 * 1000;
     sessions.set(sid, { csrfToken, expiresAt });
-    setSessionCookie(res, sid, sessionTimeoutMinutes);
+    setSessionCookie(req, res, sid, sessionTimeoutMinutes);
     logEvent("login_ok", { ip });
     sendJson(res, 200, {
         success: true,
@@ -335,6 +448,25 @@ async function handleLogin(req, res) {
         csrfToken,
         expiresAt: new Date(expiresAt).toISOString()
     });
+}
+
+// Migrates an old/weak scrypt hash after a successful login. The new hash is computed AND verified before the
+// file is touched, and only replaces the hash that was just verified (a concurrent password change wins).
+let securityChain = Promise.resolve();
+function withSecurityLock(task) { const run = securityChain.then(task, task); securityChain = run.catch(() => {}); return run; }
+async function upgradePasswordHash(password, oldHash) {
+    try {
+        const replacement = await passwords.hashPassword(password);
+        if (!await passwords.verifyPassword(password, replacement)) return;
+        await withSecurityLock(async () => {
+            const current = loadSecurityConfig();
+            if (current.password.hash !== oldHash.hash || current.password.salt !== oldHash.salt) return;
+            current.password = replacement;
+            current.updatedAt = new Date().toISOString();
+            writeJson(SECURITY_PATH, current, 0o600);
+            logEvent("password_hash_upgraded", { params: `N=${replacement.N}` });
+        });
+    } catch (error) { logEvent("password_hash_upgrade_failed", { error: String(error.message).slice(0, 100) }); }
 }
 
 async function handleSecurityUpdate(req, res, session) {
@@ -347,33 +479,51 @@ async function handleSecurityUpdate(req, res, session) {
         sendJson(res, 400, { error: "privateView must be a boolean" });
         return;
     }
-
+    let newHash = null;
     if (newPassword) {
         if (newPassword.length < MIN_PASSWORD_LENGTH || newPassword.length > 200) {
             sendJson(res, 400, { error: `New password must be between ${MIN_PASSWORD_LENGTH} and 200 characters.` });
             return;
         }
-        if (!verifyPassword(currentPassword, security.password)) {
+        if (!await passwords.verifyPassword(currentPassword, security.password)) {
             sendJson(res, 401, { error: "Current password is incorrect." });
             return;
         }
-        security.password = hashPassword(newPassword);
-        // A password change signs out every other session.
-        for (const [sid, other] of sessions.entries()) if (other !== session) sessions.delete(sid);
+        newHash = await passwords.hashPassword(newPassword);
+    }
+    const result = await withSecurityLock(async () => {
+        const latest = loadSecurityConfig();
+        if (newHash) latest.password = newHash;
+        latest.privateView = body.privateView === undefined ? Boolean(latest.privateView) : body.privateView;
+        latest.sessionTimeoutMinutes = timeout;
+        latest.updatedAt = new Date().toISOString();
+        writeJson(SECURITY_PATH, latest, 0o600);
+        return latest;
+    });
+    if (newHash) {
+        // A password change signs out every other session and closes their live streams.
+        for (const [sid, other] of [...sessions.entries()]) if (other !== session) endSession(sid);
         logEvent("password_changed", { ip: getClientIp(req) });
     }
-
-    security.privateView = body.privateView === undefined ? Boolean(security.privateView) : body.privateView;
-    security.sessionTimeoutMinutes = timeout;
-    security.updatedAt = new Date().toISOString();
-    writeJsonAtomic(SECURITY_PATH, security, 0o600);
+    // Turning private view on must cut off anonymous live streams that are already open.
+    if (result.privateView) streamHub.closeWhere(entry => !entry.sessionId, "private-view");
     sendJson(res, 200, {
         requirePassword: true,
-        privateView: security.privateView,
+        privateView: result.privateView,
         backupMaxFiles: BACKUP_MAX_FILES,
         sessionTimeoutMinutes: timeout,
         passwordManaged: true
     });
+}
+
+function endSession(sid) {
+    sessions.delete(sid);
+    streamHub.closeWhere(entry => entry.sessionId === sid, "session-ended");
+}
+function cleanExpiredSessions() {
+    const now = Date.now();
+    for (const [sid, session] of [...sessions.entries()]) if (session.expiresAt <= now) endSession(sid);
+    cleanLoginState();
 }
 
 async function serveStatic(req, res, pathname) {
@@ -402,12 +552,10 @@ async function serveStatic(req, res, pathname) {
         return;
     }
 
-    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-        sendJson(res, 404, { error: "Not found" });
-        return;
-    }
+    let stat;
+    try { stat = fs.statSync(filePath); } catch (_) { sendJson(res, 404, { error: "Not found" }); return; }
+    if (!stat.isFile()) { sendJson(res, 404, { error: "Not found" }); return; }
 
-    const stat = fs.statSync(filePath);
     const etagBase = `${stat.size.toString(16)}-${Math.round(stat.mtimeMs).toString(16)}`;
     const compressible = [".html", ".js", ".css", ".json", ".svg"].includes(ext) && stat.size > 1024;
     const accept = String(req.headers["accept-encoding"] || "");
@@ -430,30 +578,40 @@ async function serveStatic(req, res, pathname) {
         fs.createReadStream(filePath).pipe(res);
         return;
     }
+    // Compressed once per file version, asynchronously (the event loop keeps serving the monitor and API).
     const cacheKey = `${filePath}|${headers.ETag}`;
     let body = staticCache.get(cacheKey);
     if (!body) {
-        const raw = fs.readFileSync(filePath);
-        body = encoding === "br"
-            ? zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } })
-            : zlib.gzipSync(raw, { level: 9 });
-        if (staticCache.size > 40) staticCache.clear();
+        let pending = staticCompressing.get(cacheKey);
+        if (!pending) {
+            pending = new Promise((resolve, reject) => {
+                fs.readFile(filePath, (readError, raw) => {
+                    if (readError) return reject(readError);
+                    const done = (error, result) => error ? reject(error) : resolve(result);
+                    if (encoding === "br") zlib.brotliCompress(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length } }, done);
+                    else zlib.gzip(raw, { level: 9 }, done);
+                });
+            }).finally(() => staticCompressing.delete(cacheKey));
+            staticCompressing.set(cacheKey, pending);
+        }
+        try { body = await pending; } catch (_) { sendJson(res, 500, { error: "Internal server error" }); return; }
+        if (staticCache.size >= 40) staticCache.delete(staticCache.keys().next().value);
         staticCache.set(cacheKey, body);
     }
     res.writeHead(200, { ...headers, "Content-Encoding": encoding, "Content-Length": body.length });
     res.end(req.method === "HEAD" ? undefined : body);
 }
 
-function ensureStartupFiles() {
+async function ensureStartupFiles() {
     fs.mkdirSync(SITE_DIR, { recursive: true });
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
     fs.mkdirSync(ICON_CACHE_DIR, { recursive: true });
     fs.mkdirSync(FAVICON_DIR, { recursive: true, mode: 0o700 });
 
+    // Only a MISSING configuration is a new installation. An existing but damaged file is never replaced.
     if (!fs.existsSync(CONFIG_PATH)) {
         console.log("Initializing missing runtime configuration...");
-        // Initialize only runtime configuration; web assets are served from PUBLIC_DIR.
         if (fs.existsSync(SAMPLE_DIR) && fs.statSync(SAMPLE_DIR).isDirectory()) {
             const src = path.join(SAMPLE_DIR, "config.json");
             if (fs.existsSync(src)) {
@@ -465,7 +623,7 @@ function ensureStartupFiles() {
 
     if (!fs.existsSync(STATUS_PATH)) {
         console.log("Initializing site directory with sample status file...");
-        writeJsonAtomic(STATUS_PATH, {}, 0o644);
+        writeJsonAtomic(STATUS_PATH, {}, { mode: 0o644, fsync: false });
     }
 
     if (!fs.existsSync(SECURITY_PATH)) {
@@ -476,13 +634,13 @@ function ensureStartupFiles() {
             throw new Error("Set a unique DASHBOARD_ADMIN_PASSWORD (at least 16 characters) before first start.");
         }
         const security = {
-            password: hashPassword(initialPassword),
+            password: await passwords.hashPassword(initialPassword),
             sessionTimeoutMinutes: DEFAULT_TIMEOUT_MINUTES,
             privateView: String(process.env.DASHBOARD_PRIVATE_VIEW || "false").toLowerCase() === "true",
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
         };
-        writeJsonAtomic(SECURITY_PATH, security, 0o600);
+        writeJson(SECURITY_PATH, security, 0o600);
     }
 }
 
@@ -507,216 +665,60 @@ function loadSecurityConfig() {
     security.privateView = Boolean(security.privateView);
     return security;
 }
+const isPrivateView = () => loadSecurityConfig().privateView;
 
 function safeEqual(a, b) {
     const left = Buffer.from(String(a)); const right = Buffer.from(String(b));
     return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
-function sanitizeConfig(config) {
-    if (!config || typeof config !== "object" || Array.isArray(config)) {
-        throw httpError(400, "Configuration must be an object.");
-    }
-
-    const sections = Array.isArray(config.sections) ? config.sections : [];
-    if (sections.length > 100) {
-        throw httpError(400, "Too many sections. Maximum is 100.");
-    }
-
-    const usedSectionIds = new Set();
-    const usedHostIds = new Set();
-
-    const sanitizedSections = sections.map((section, sectionIndex) => {
-        if (!section || typeof section !== "object" || Array.isArray(section)) {
-            throw httpError(400, `Section ${sectionIndex + 1} is invalid.`);
-        }
-
-        const title = cleanString(section.title, 1, 80, `Section ${sectionIndex + 1} title`);
-        let id = cleanOptionalId(section.id) || slugify(title) || `section-${sectionIndex + 1}`;
-        id = uniqueId(id, usedSectionIds);
-        usedSectionIds.add(id);
-
-        const icon = cleanIcon(section.icon, "▦");
-        const color = ["blue", "green", "purple", "pink", "orange", "red", "slate", "cyan"].includes(section.color) ? section.color : "blue";
-        const widthPercent = cleanSectionWidth(section.widthPercent);
-        const items = Array.isArray(section.items) ? section.items : [];
-
-        if (items.length > 200) {
-            throw httpError(400, `Section ${title} has too many hosts. Maximum is 200.`);
-        }
-
-        const sanitizedItems = items.map((item, itemIndex) => {
-            if (!item || typeof item !== "object" || Array.isArray(item)) {
-                throw httpError(400, `Host ${itemIndex + 1} in ${title} is invalid.`);
-            }
-
-            const hostId = cleanString(item.id, 1, 64, `Host ID in ${title}`);
-            if (!/^[a-zA-Z0-9_-]{1,64}$/.test(hostId)) {
-                throw httpError(400, `Invalid host ID: ${hostId}`);
-            }
-            if (usedHostIds.has(hostId)) {
-                throw httpError(400, `Duplicate host ID: ${hostId}`);
-            }
-            usedHostIds.add(hostId);
-
-            const name = cleanString(item.name, 1, 100, `Host name for ${hostId}`);
-            const description = cleanString(item.description || "", 0, 180, `Host description for ${hostId}`);
-            const url = cleanString(item.url, 1, 300, `URL / IP for ${hostId}`);
-            if (!isValidTarget(url)) {
-                throw httpError(400, `Invalid URL / IP for ${hostId}.`);
-            }
-
-            return {
-                id: hostId,
-                name,
-                description,
-                url,
-                icon: cleanIcon(item.icon, "🌍"),
-                invertStatus: Boolean(item.invertStatus),
-                maintenance: Boolean(item.maintenance),
-                checkType: ["auto", "http", "tcp", "icmp"].includes(item.checkType) ? item.checkType : "auto",
-                checkPort: cleanInteger(item.checkPort, 0, 65535, "checkPort"),
-                checkPath: cleanCheckPath(item.checkPath),
-                expectedStatus: cleanInteger(item.expectedStatus, 0, 599, "expectedStatus"),
-                warnResponseMs: cleanInteger(item.warnResponseMs, 0, 60000, "warnResponseMs"),
-                tlsWarnDays: cleanInteger(item.tlsWarnDays ?? 30, 0, 365, "tlsWarnDays"),
-                failureThreshold: cleanInteger(item.failureThreshold, 0, 10, "failureThreshold"),
-                expectedText: cleanExpectedText(item.expectedText),
-                followRedirects: Boolean(item.followRedirects),
-                allowSelfSigned: Boolean(item.allowSelfSigned),
-                tlsCheck: Boolean(item.tlsCheck)
-            };
-        });
-
-        return { id, title, icon, color, widthPercent, items: sanitizedItems };
-    });
-
-    return { schemaVersion: CONFIG_SCHEMA_VERSION, sections: sanitizedSections };
-}
-
-function cleanExpectedText(value) {
-    if (value === undefined || value === null || value === "") return "";
-    const text = String(value);
-    if (text.length > 120 || /[\u0000-\u001f\u007f]/.test(text)) throw httpError(400, "Invalid expected response text");
-    return text;
-}
-
-// A finite numeric percentage prevents untrusted configuration from becoming CSS.
-// Missing widths from V4/V4.1 automatically remain full-width.
-function cleanSectionWidth(value) {
-    if (value === undefined || value === null) return 100;
-    if (typeof value !== "number" || !Number.isFinite(value) || value < 5 || value > 100) {
-        throw httpError(400, "Invalid section widthPercent (must be 5–100).");
-    }
-    return Math.round(value * 100) / 100;
-}
-
-function cleanInteger(value, min, max, field) {
-    if (value === undefined || value === null || value === "") return min;
-    const parsed = Number(value);
-    if (!Number.isInteger(parsed) || parsed < min || parsed > max) throw httpError(400, `Invalid ${field}`);
-    return parsed;
-}
-
-function cleanCheckPath(value) {
-    if (!value) return "";
-    const text = String(value).trim();
-    if (!text.startsWith("/") || text.length > 200 || /[\u0000-\u001f\s<>"'#]/u.test(text)) throw httpError(400, "Invalid HTTP check path");
-    return text;
-}
-
-function cleanString(value, min, max, field) {
-    const text = String(value ?? "").trim();
-    if (text.length < min) {
-        throw httpError(400, `${field} is required.`);
-    }
-    if (text.length > max) {
-        throw httpError(400, `${field} is too long.`);
-    }
-    if (/[\u0000-\u001f\u007f]/.test(text)) {
-        throw httpError(400, `${field} contains invalid characters.`);
-    }
-    return text;
-}
-
-function cleanOptionalId(value) {
-    const text = String(value || "").trim();
-    if (!text) return "";
-    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(text)) return "";
-    return text;
-}
-
-function cleanIcon(value, fallback) {
-    const text = String(value || fallback).trim();
-    if (!text || /[\u0000-\u001f\u007f]/.test(text)) return fallback;
-    // Dashboard Icons slugs are often longer than 16 characters.
-    if (/^di:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(text) && text.length <= 96) return text;
-    if (FAVICON_PATTERN.test(text)) return text;
-    if (text.length > 16) return fallback;
-    return text;
-}
-
-function isValidTarget(target) {
-    const value = String(target || "").trim();
-    if (!value || value.length > 300 || /[\u0000-\u001f<>"']/.test(value)) return false;
-    if (/^https?:\/\//i.test(value)) {
-        try {
-            const parsed = new URL(value);
-            return parsed.protocol === "http:" || parsed.protocol === "https:";
-        } catch (_) {
-            return false;
-        }
-    }
-    return /^[a-zA-Z0-9_.-]+$/.test(value);
-}
-
-function fileHash(file) { return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex"); }
+// ---------------------------------------------------------------------------------------------------------------
+// Backups. "-manual" backups are never removed by the automatic retention (BACKUP_MAX_FILES).
+const BACKUP_NAME = /^config-\d{8}-\d{6}-\d{3}(-manual)?\.json$/;
+const fileHash = file => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
 // Automatic backups are skipped when the configuration is identical to the newest backup, so a series of
 // no-op saves cannot push older, useful versions out of the retention window.
 function createBackup(options = {}) {
-    if (!fs.existsSync(CONFIG_PATH)) {
-        return { name: null, createdAt: null, size: 0 };
-    }
+    if (!fs.existsSync(CONFIG_PATH)) return { name: null, createdAt: null, size: 0 };
     if (options.automatic) {
         const newest = listBackups()[0];
         if (newest) {
             try {
-                const newestPath = path.join(BACKUP_DIR, newest.name);
-                if (fileHash(newestPath) === fileHash(CONFIG_PATH)) return { ...newest, unchanged: true };
+                if (fileHash(path.join(BACKUP_DIR, newest.name)) === fileHash(CONFIG_PATH)) return { ...newest, unchanged: true };
             } catch (_) { /* fall through and create a backup */ }
         }
     }
+    const suffix = options.manual ? "-manual" : "";
     let date = new Date();
-    let name = `config-${formatDateForFile(date)}.json`;
+    let name = `config-${formatDateForFile(date)}${suffix}.json`;
     while (fs.existsSync(path.join(BACKUP_DIR, name))) {
         date = new Date(date.getTime() + 1);
-        name = `config-${formatDateForFile(date)}.json`;
+        name = `config-${formatDateForFile(date)}${suffix}.json`;
     }
     const target = path.join(BACKUP_DIR, name);
-    fs.copyFileSync(CONFIG_PATH, target);
+    writeFileAtomic(target, fs.readFileSync(CONFIG_PATH), { mode: 0o600, fsync: true });
     const stat = fs.statSync(target);
-    const backups = listBackups();
-    for (const expired of backups.slice(BACKUP_MAX_FILES)) {
-        fs.unlinkSync(path.join(BACKUP_DIR, expired.name));
+    if (!options.manual) {
+        const automatic = listBackups().filter(backup => backup.type === "automatic");
+        for (const expired of automatic.slice(BACKUP_MAX_FILES)) fs.unlinkSync(path.join(BACKUP_DIR, expired.name));
     }
-    return { name, createdAt: stat.mtime.toISOString(), size: stat.size };
+    return { name, createdAt: stat.mtime.toISOString(), size: stat.size, type: options.manual ? "manual" : "automatic" };
 }
 
 function listBackups() {
     if (!fs.existsSync(BACKUP_DIR)) return [];
     return fs.readdirSync(BACKUP_DIR)
-        .filter((name) => /^config-\d{8}-\d{6}-\d{3}\.json$/.test(name))
-        .map((name) => {
-            const file = path.join(BACKUP_DIR, name);
-            const stat = fs.statSync(file);
-            return { name, createdAt: stat.mtime.toISOString(), size: stat.size };
+        .filter(name => BACKUP_NAME.test(name))
+        .map(name => {
+            const stat = fs.statSync(path.join(BACKUP_DIR, name));
+            return { name, createdAt: stat.mtime.toISOString(), size: stat.size, type: name.endsWith("-manual.json") ? "manual" : "automatic" };
         })
-        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt) || (a.name < b.name ? 1 : -1));
 }
 
 function backupPath(name) {
-    if (!/^config-\d{8}-\d{6}-\d{3}\.json$/.test(name)) return null;
+    if (!BACKUP_NAME.test(name)) return null;
     const file = path.join(BACKUP_DIR, name);
     const relative = path.relative(BACKUP_DIR, file);
     if (relative.startsWith("..") || path.isAbsolute(relative)) return null;
@@ -730,35 +732,6 @@ function readJsonFile(file, fallback) {
         if (fallback !== null) return fallback;
         throw error;
     }
-}
-
-function writeJsonAtomic(file, data, mode) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: "utf8", mode });
-    fs.renameSync(tmp, file);
-    fs.chmodSync(file, mode);
-}
-
-function readJsonBody(req) {
-    return new Promise((resolve, reject) => {
-        let body = "";
-        req.on("data", (chunk) => {
-            body += chunk;
-            if (Buffer.byteLength(body) > MAX_JSON_BYTES) {
-                req.destroy();
-                reject(httpError(413, "Request body is too large."));
-            }
-        });
-        req.on("end", () => {
-            try {
-                resolve(body ? JSON.parse(body) : {});
-            } catch (_) {
-                reject(httpError(400, "Invalid JSON."));
-            }
-        });
-        req.on("error", reject);
-    });
 }
 
 function requireAuth(req, res) {
@@ -785,26 +758,33 @@ function getSession(req) {
     const session = sessions.get(sid);
     if (!session) return null;
     if (session.expiresAt <= Date.now()) {
-        sessions.delete(sid);
+        endSession(sid);
         return null;
     }
+    session.sid = sid;
     return session;
 }
 
-function setSessionCookie(res, sid, minutes) {
-    const parts = [
-        `${SESSION_COOKIE}=${sid}`,
-        "Path=/",
-        "HttpOnly",
-        "SameSite=Strict",
-        `Max-Age=${Math.floor(minutes * 60)}`
-    ];
-    if (COOKIE_SECURE) parts.push("Secure");
+// Secure cookie policy. "auto": only when this request really is HTTPS (direct TLS, or a TRUSTED proxy that says so).
+function requestIsSecure(req) {
+    if (COOKIE_SECURE_MODE === "true") return true;
+    if (COOKIE_SECURE_MODE === "false") return false;
+    if (req.socket.encrypted) return true;
+    if (TRUST_PROXY_HOPS && isTrustedProxy(req.socket.remoteAddress || "")) {
+        const forwarded = String(req.headers["x-forwarded-proto"] || "").split(",").map(part => part.trim().toLowerCase()).filter(Boolean);
+        return forwarded.length > 0 && forwarded[forwarded.length - 1] === "https";
+    }
+    return false;
+}
+
+function setSessionCookie(req, res, sid, minutes) {
+    const parts = [`${SESSION_COOKIE}=${sid}`, "Path=/", "HttpOnly", "SameSite=Strict", `Max-Age=${Math.floor(minutes * 60)}`];
+    if (requestIsSecure(req)) parts.push("Secure");
     res.setHeader("Set-Cookie", parts.join("; "));
 }
 
-function clearSessionCookie(res) {
-    res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${COOKIE_SECURE ? "; Secure" : ""}`);
+function clearSessionCookie(req, res) {
+    res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${requestIsSecure(req) ? "; Secure" : ""}`);
 }
 
 function getCookie(req, name) {
@@ -818,47 +798,6 @@ function getCookie(req, name) {
         if (key === name) return value;
     }
     return "";
-}
-
-function hashPassword(password) {
-    const salt = randomToken(16);
-    const hash = crypto.scryptSync(password, salt, 64).toString("base64");
-    return { algorithm: "scrypt", salt, hash };
-}
-
-function verifyPassword(password, stored) {
-    try {
-        const candidate = crypto.scryptSync(String(password), stored.salt, 64);
-        const expected = Buffer.from(stored.hash, "base64");
-        return candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
-    } catch (_) {
-        return false;
-    }
-}
-
-function allowLoginAttempt(ip) {
-    const now = Date.now();
-    const windowMs = 10 * 60 * 1000;
-    const attempts = (loginAttempts.get(ip) || []).filter((timestamp) => now - timestamp < windowMs);
-    loginAttempts.set(ip, attempts);
-    return attempts.length < 8;
-}
-
-function registerFailedLogin(ip) {
-    const attempts = loginAttempts.get(ip) || [];
-    attempts.push(Date.now());
-    loginAttempts.set(ip, attempts);
-}
-
-function clearLoginAttempts(ip) {
-    loginAttempts.delete(ip);
-}
-
-function cleanExpiredSessions() {
-    const now = Date.now();
-    for (const [sid, session] of sessions.entries()) {
-        if (session.expiresAt <= now) sessions.delete(sid);
-    }
 }
 
 function ipToBytes(ip) {
@@ -907,50 +846,11 @@ function getClientIp(req) {
     return current;
 }
 
-// Network-wide ceiling on failed logins so a distributed guessing run is slowed down even when IPs rotate.
-function allowGlobalLoginAttempt() {
-    const cutoff = Date.now() - 10 * 60 * 1000;
-    while (globalFailures.length && globalFailures[0] < cutoff) globalFailures.shift();
-    return globalFailures.length < 60;
-}
-
-async function getIconCatalog() {
-    const cached = readJsonFile(ICON_INDEX_FILE, null);
-    const valid = cached && Array.isArray(cached.icons) && cached.icons.length > 100;
-    const fresh = valid && Number(cached.fetchedAt || 0) > Date.now() - 24 * 3600000;
-    if (fresh) return { icons: cached.icons, formats: cached.formats || {}, cached: true };
-    if (iconCatalogInFlight) return iconCatalogInFlight;
-    iconCatalogInFlight = (async () => {
-        try {
-            const response = await fetch(`${DASHBOARD_ICON_ORIGIN}/tree.json`, { signal: AbortSignal.timeout(12000) });
-            if (!response.ok) throw new Error(`Catalog ${response.status}`);
-            const data = await response.json();
-            const formats = {};
-            for (const format of ["png", "webp", "svg"]) {
-                if (!Array.isArray(data[format])) continue;
-                for (const name of data[format]) {
-                    if (typeof name !== "string" || !name.endsWith(`.${format}`)) continue;
-                    const slug = name.slice(0, -(format.length + 1));
-                    if (ICON_SLUG_PATTERN.test(slug)) formats[slug] = format;
-                }
-            }
-            const icons = Object.keys(formats).sort();
-            if (icons.length < 100) throw new Error("Incomplete icon index");
-            writeJsonAtomic(ICON_INDEX_FILE, { icons, formats, fetchedAt: Date.now() }, 0o600);
-            return { icons, formats, cached: false };
-        } catch (error) {
-            if (valid) return { icons: cached.icons, formats: cached.formats || {}, cached: true, stale: true };
-            return { icons: [], formats: {}, cached: false, unavailable: true };
-        }
-    })();
-    try { return await iconCatalogInFlight; } finally { iconCatalogInFlight = null; }
-}
-
 // Site favicon files are content-addressed, never executable and never
 // fetched from the public image GET endpoint. Retrieval is strictly read-only.
 async function serveCachedFavicon(req, res, pathname) {
     if (!["GET", "HEAD"].includes(req.method)) return sendJson(res, 405, { error: "Method not allowed" });
-    if (loadSecurityConfig().privateView && !getSession(req)) return sendJson(res, 401, { error: "Authentication required" });
+    if (isPrivateView() && !getSession(req)) return sendJson(res, 401, { error: "Authentication required" });
     const match = /^\/favicons\/([a-f0-9]{64}\.(?:png|ico|webp))$/.exec(pathname);
     if (!match) return sendJson(res, 404, { error: "Icon not found" });
     const filepath = path.join(FAVICON_DIR, match[1]);
@@ -962,7 +862,7 @@ async function serveCachedFavicon(req, res, pathname) {
     res.writeHead(200, {
         "Content-Type": MIME_TYPES.get(ext),
         "Content-Length": stat.size,
-        "Cache-Control": "public, max-age=604800, immutable",
+        "Cache-Control": iconCacheControl(604800, true),
         "Content-Security-Policy": "default-src 'none'; sandbox"
     });
     if (req.method === "HEAD") return res.end();
@@ -987,15 +887,7 @@ function cacheFavicon(origin, result) {
     const filename = `${hash}.${result.format}`;
     const icon = `fav:${filename}`;
     const filepath = path.join(FAVICON_DIR, filename);
-    if (!fs.existsSync(filepath)) {
-        const temp = path.join(FAVICON_DIR, `.favicon-${process.pid}-${crypto.randomBytes(8).toString("hex")}`);
-        try {
-            fs.writeFileSync(temp, result.bytes, { flag: "wx", mode: 0o600 });
-            fs.renameSync(temp, filepath);
-        } finally {
-            if (fs.existsSync(temp)) fs.unlinkSync(temp);
-        }
-    }
+    if (!fs.existsSync(filepath)) writeFileAtomic(filepath, result.bytes, { mode: 0o600, fsync: false });
     const index = readJsonFile(FAVICON_INDEX, { origins: {} });
     if (!index || typeof index !== "object" || !index.origins || typeof index.origins !== "object") {
         throw new Error("Invalid favicon cache index");
@@ -1004,13 +896,67 @@ function cacheFavicon(origin, result) {
     // Limit metadata size; keep the most recently accessed sites.
     const entries = Object.entries(index.origins).sort((a, b) => (b[1]?.fetchedAt || 0) - (a[1]?.fetchedAt || 0));
     index.origins = Object.fromEntries(entries.slice(0, 500));
-    writeJsonAtomic(FAVICON_INDEX, index, 0o600);
+    writeJson(FAVICON_INDEX, index, 0o600);
     pruneFaviconCache();
     return icon;
 }
 
+// Icons of a private dashboard must not be stored by shared caches or kept in the browser after sign-out.
+function iconCacheControl(maxAge, immutable) {
+    if (isPrivateView()) return "private, no-store";
+    return `public, max-age=${maxAge}${immutable ? ", immutable" : ""}`;
+}
+
+async function serveDashboardIcon(req, res, pathname) {
+    if (!["GET", "HEAD"].includes(req.method)) return sendJson(res, 405, { error: "Method not allowed" });
+    // Authorization comes first: in private view an anonymous request never reaches the cache or the upstream.
+    if (isPrivateView() && !getSession(req)) return sendJson(res, 401, { error: "Authentication required" });
+    const match = /^\/icons\/([a-z0-9]+(?:-[a-z0-9]+)*)\.(svg|png|webp)$/.exec(pathname);
+    if (!match || !ICON_SLUG_PATTERN.test(match[1]) || !ICON_FORMATS.has(match[2])) return sendJson(res, 404, { error: "Icon not found" });
+    const [, slug, format] = match;
+    let bytes;
+    try { ({ bytes } = await iconService.get(slug, format)); }
+    catch (error) {
+        if (error instanceof IconError) return sendJson(res, error.status, { error: error.status === 404 ? "Icon not available" : "Icon unavailable" }, error.retryAfter ? { "Retry-After": String(error.retryAfter) } : {});
+        throw error;
+    }
+    res.setHeader("Content-Type", MIME_TYPES.get(`.${format}`));
+    res.setHeader("Cache-Control", iconCacheControl(86400, false));
+    // SVG is image-only, and must never run scripts even when navigated to directly.
+    if (format === "svg") res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.writeHead(200, { "Content-Length": bytes.length });
+    res.end(req.method === "HEAD" ? undefined : bytes);
+}
+
+function openStream(req, res, session) {
+    const key = session ? `s:${session.sid}` : `ip:${loginKey(getClientIp(req))}`;
+    const opened = streamHub.open(req, res, { key, sessionId: session ? session.sid : null });
+    if (!opened.ok) sendJson(res, opened.status, { error: opened.reason }, opened.status === 429 || opened.status === 503 ? { "Retry-After": "10" } : {});
+}
+
+// Prometheus text exposition. Disabled unless METRICS_TOKEN is set; always requires the bearer token.
+function handleMetrics(req, res) {
+    if (!METRICS_TOKEN) { sendJson(res, 404, { error: "Not found" }); return; }
+    const auth = String(req.headers.authorization || "");
+    if (!auth.startsWith("Bearer ") || !safeEqual(auth.slice(7), METRICS_TOKEN)) {
+        res.setHeader("WWW-Authenticate", "Bearer");
+        sendJson(res, 401, { error: "Unauthorized" });
+        return;
+    }
+    const health = getHealth();
+    const body = renderMetrics({
+        version: APP_VERSION,
+        config: configStore.view().config,
+        status: readJsonFile(STATUS_PATH, {}),
+        history: historySummary(MONITOR_ENABLED ? monitor.getHistory() : readJsonFile(HISTORY_PATH, { services: {} })),
+        health: { healthy: health.healthy, notifications: health.notifications }
+    });
+    res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(req.method === "HEAD" ? undefined : body);
+}
+
 function pruneFaviconCache() {
-    const config = readJsonFile(CONFIG_PATH, { sections: [] });
+    const config = configStore.view().config;
     const referenced = new Set();
     for (const section of config.sections || []) {
         for (const host of section.items || []) {
@@ -1067,94 +1013,6 @@ async function handleFaviconFetch(req, res, session) {
     }
 }
 
-async function serveDashboardIcon(req, res, pathname) {
-    if (!["GET", "HEAD"].includes(req.method)) return sendJson(res, 405, { error: "Method not allowed" });
-    const match = /^\/icons\/([a-z0-9]+(?:-[a-z0-9]+)*)\.(svg|png|webp)$/.exec(pathname);
-    if (!match || !ICON_SLUG_PATTERN.test(match[1]) || !ICON_FORMATS.has(match[2])) return sendJson(res, 404, { error: "Icon not found" });
-    const [, slug, format] = match;
-    const cachedPath = path.join(ICON_CACHE_DIR, `${slug}.${format}`);
-    let bytes;
-    try {
-        if (fs.existsSync(cachedPath)) bytes = fs.readFileSync(cachedPath);
-        else {
-            const response = await fetch(`${DASHBOARD_ICON_ORIGIN}/${format}/${slug}.${format}`, { signal: AbortSignal.timeout(10000) });
-            if (!response.ok) return sendJson(res, 404, { error: "Icon not available" });
-            const contentLength = Number(response.headers.get("content-length") || 0);
-            if (contentLength > 512 * 1024) throw new Error("Icon too large");
-            const body = await response.arrayBuffer();
-            if (body.byteLength > 512 * 1024) throw new Error("Icon too large");
-            bytes = Buffer.from(body);
-            fs.writeFileSync(cachedPath, bytes, { flag: "wx", mode: 0o600 });
-            // Keep only 800 cached icon files; remove oldest when over the limit.
-            const files = fs.readdirSync(ICON_CACHE_DIR).filter(n => /\.(svg|png|webp)$/.test(n));
-            if (files.length > 800) {
-                const stale = files.map(n => ({ n, mtime: fs.statSync(path.join(ICON_CACHE_DIR, n)).mtimeMs })).sort((a, b) => a.mtime - b.mtime);
-                for (const file of stale.slice(0, files.length - 800)) fs.unlinkSync(path.join(ICON_CACHE_DIR, file.n));
-            }
-        }
-    } catch (error) {
-        if (error.code === "EEXIST") bytes = fs.readFileSync(cachedPath);
-        else return sendJson(res, 502, { error: "Icon unavailable" });
-    }
-    res.setHeader("Content-Type", MIME_TYPES.get(`.${format}`));
-    res.setHeader("Cache-Control", "public, max-age=86400");
-    // SVG is image-only, and must never run scripts even when navigated to directly.
-    if (format === "svg") res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
-    res.writeHead(200);
-    res.end(req.method === "HEAD" ? undefined : bytes);
-}
-
-function openStream(req, res) {
-    if (streams.size >= MAX_STREAMS) { sendJson(res, 503, { error: "Too many live connections" }); return; }
-    res.writeHead(200, {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-store",
-        "Connection": "keep-alive",
-        "X-Accel-Buffering": "no"
-    });
-    res.write("retry: 10000\n\n");
-    streams.add(res);
-    req.on("close", () => streams.delete(res));
-}
-
-function promLabel(value) { return String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n"); }
-
-// Prometheus text exposition. Disabled unless METRICS_TOKEN is set; always requires the bearer token.
-function handleMetrics(req, res) {
-    if (!METRICS_TOKEN) { sendJson(res, 404, { error: "Not found" }); return; }
-    const auth = String(req.headers.authorization || "");
-    if (!auth.startsWith("Bearer ") || !safeEqual(auth.slice(7), METRICS_TOKEN)) {
-        res.setHeader("WWW-Authenticate", "Bearer");
-        sendJson(res, 401, { error: "Unauthorized" });
-        return;
-    }
-    const config = readJsonFile(CONFIG_PATH, { sections: [] });
-    const status = readJsonFile(STATUS_PATH, {});
-    const history = historySummary(MONITOR_ENABLED ? monitor.getHistory() : readJsonFile(HISTORY_PATH, { services: {} }));
-    const lines = [
-        "# HELP dsdashboard_info Build information.", "# TYPE dsdashboard_info gauge", `dsdashboard_info{version="${promLabel(APP_VERSION)}"} 1`,
-        "# HELP dsdashboard_service_up 1 when the service is online or in warning state.", "# TYPE dsdashboard_service_up gauge",
-        "# HELP dsdashboard_service_response_ms Last response time in milliseconds.", "# TYPE dsdashboard_service_response_ms gauge",
-        "# HELP dsdashboard_service_tls_days_remaining Days until TLS certificate expiry.", "# TYPE dsdashboard_service_tls_days_remaining gauge",
-        "# HELP dsdashboard_service_uptime_ratio_24h Availability over the last 24 hours (0-1).", "# TYPE dsdashboard_service_uptime_ratio_24h gauge"
-    ];
-    for (const section of config.sections || []) for (const item of section.items || []) {
-        const detail = status._details?.[item.id];
-        if (!detail) continue;
-        const labels = `id="${promLabel(item.id)}",name="${promLabel(item.name)}",section="${promLabel(section.title)}"`;
-        if (["online", "warning", "offline"].includes(detail.state)) lines.push(`dsdashboard_service_up{${labels}} ${detail.state === "offline" ? 0 : 1}`);
-        if (Number.isFinite(detail.responseMs)) lines.push(`dsdashboard_service_response_ms{${labels}} ${detail.responseMs}`);
-        if (Number.isFinite(detail.tlsDaysRemaining)) lines.push(`dsdashboard_service_tls_days_remaining{${labels}} ${detail.tlsDaysRemaining}`);
-        const uptime = history[item.id]?.["24h"]?.uptime;
-        if (Number.isFinite(uptime)) lines.push(`dsdashboard_service_uptime_ratio_24h{${labels}} ${uptime / 100}`);
-    }
-    const checkedAt = Date.parse(status._meta?.checkedAt || "");
-    lines.push("# HELP dsdashboard_last_check_timestamp_seconds Unix time of the last completed check cycle.", "# TYPE dsdashboard_last_check_timestamp_seconds gauge");
-    lines.push(`dsdashboard_last_check_timestamp_seconds ${Number.isFinite(checkedAt) ? Math.round(checkedAt / 1000) : 0}`);
-    res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8", "Cache-Control": "no-store" });
-    res.end(lines.join("\n") + "\n");
-}
-
 function escapeHtml(value) {
     return String(value).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 }
@@ -1163,7 +1021,7 @@ function escapeHtml(value) {
 // descriptions. Unavailable while "private view" is enabled.
 function servePublicStatus(req, res) {
     if (loadSecurityConfig().privateView) { sendJson(res, 404, { error: "Not found" }); return; }
-    const config = readJsonFile(CONFIG_PATH, { sections: [] });
+    const config = configStore.view().config;
     const status = readJsonFile(STATUS_PATH, {});
     const labels = { online: "Operational", warning: "Degraded", offline: "Outage", maintenance: "Maintenance", unknown: "Unknown" };
     let worst = "online";
@@ -1187,14 +1045,15 @@ function servePublicStatus(req, res) {
     res.end(req.method === "HEAD" ? undefined : html);
 }
 
-function setSecurityHeaders(res) {
+
+function setSecurityHeaders(req, res) {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()");
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
-    if (COOKIE_SECURE) res.setHeader("Strict-Transport-Security", "max-age=31536000");
+    if (requestIsSecure(req)) res.setHeader("Strict-Transport-Security", "max-age=31536000");
     res.setHeader("Content-Security-Policy", [
         "default-src 'self'",
         "img-src 'self' data:",
@@ -1210,48 +1069,18 @@ function setSecurityHeaders(res) {
     ].join("; "));
 }
 
-function sendJson(res, statusCode, payload) {
+function sendJson(res, statusCode, payload, extraHeaders = {}) {
     if (payload instanceof Error) payload = { error: payload.message };
     res.writeHead(statusCode, {
         "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store"
+        "Cache-Control": "no-store",
+        ...extraHeaders
     });
     res.end(JSON.stringify(payload));
 }
 
-function httpError(status, message) {
-    const error = new Error(message);
-    error.status = status;
-    return error;
-}
-
 function randomToken(bytes) {
     return crypto.randomBytes(bytes).toString("base64url");
-}
-
-function clampNumber(value, min, max) {
-    if (!Number.isFinite(value)) return min;
-    return Math.max(min, Math.min(max, Math.round(value)));
-}
-
-function slugify(value) {
-    return String(value || "item")
-        .toLowerCase()
-        .normalize("NFKD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "")
-        .slice(0, 48) || "item";
-}
-
-function uniqueId(base, used) {
-    let candidate = base;
-    let index = 2;
-    while (used.has(candidate)) {
-        candidate = `${base}-${index}`;
-        index += 1;
-    }
-    return candidate;
 }
 
 function formatDateForFile(date) {
@@ -1269,16 +1098,35 @@ function formatDateForFile(date) {
     ].join("");
 }
 
-// Graceful shutdown: stop the monitor (flushes history), close live streams, finish in-flight requests.
+// ---------------------------------------------------------------------------------------------------------------
+// Startup / shutdown
+let monitorHandle = null;
 let shuttingDown = false;
 function shutdown(signal) {
     if (shuttingDown) return;
     shuttingDown = true;
     logEvent("shutdown", { signal });
     try { monitorHandle?.stop(); } catch (_) { /* best effort */ }
-    for (const stream of streams) { try { stream.end(); } catch (_) { /* closing anyway */ } }
+    streamHub.closeAll("shutdown");
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5000).unref();
 }
+
+async function start() {
+    await ensureStartupFiles();
+    setInterval(cleanExpiredSessions, 60 * 1000).unref();
+    monitorHandle = MONITOR_ENABLED ? monitor.startMonitor(STATUS_INTERVAL_SECONDS) : null;
+    monitor.bus.on("update", payload => streamHub.send(`event: status\ndata: ${JSON.stringify({ checkedAt: payload.checkedAt })}\n\n`));
+    setInterval(() => streamHub.send(": keep-alive\n\n"), 25000).unref();
+    server.listen(PORT, () => {
+        console.log(`Dashboard server ${APP_VERSION} listening on port ${PORT}`);
+        if (TRUST_PROXY_HOPS) console.log(`Proxy IP handling: ${TRUST_PROXY_HOPS} hop(s), ${TRUSTED_PROXY_CIDRS.length} trusted CIDR(s)`);
+        console.log(`Site directory: ${SITE_DIR}`);
+        console.log(`Config path: ${CONFIG_PATH}`);
+        console.log(`Backup directory: ${BACKUP_DIR}`);
+        console.log(`Cookie Secure mode: ${COOKIE_SECURE_MODE}`);
+    });
+}
+start().catch(error => { console.error(error.message); process.exit(1); });
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));

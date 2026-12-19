@@ -59,7 +59,7 @@ The editing interface requires authentication; the default dashboard view does n
 | `DASHBOARD_UID` / `DASHBOARD_GID` | `1000` | User the container runs as; `./site` and `./data` must be writable by it. |
 | `TRUST_PROXY` | `0` | Maximum trusted reverse-proxy hops; only used if the immediate peer is listed in `TRUSTED_PROXY_CIDRS`. |
 | `TRUSTED_PROXY_CIDRS` | empty | Comma-separated trusted proxy IPv4/IPv6 addresses or CIDRs (e.g. `127.0.0.1/32,172.20.0.0/16`). Never trust arbitrary client networks. |
-| `DASHBOARD_IMAGE` | `d0sn/dsdashboard:4.3.0` | Image used by `compose.hub.yaml`; set to a published version tag or immutable digest. |
+| `DASHBOARD_IMAGE` | `d0sn/dsdashboard:4.3.1` | Image used by `compose.hub.yaml`; set to a published version tag or immutable digest. |
 | `STATUS_FAILURE_THRESHOLD` | `2` | Consecutive failed checks before an up service is shown offline (per-host override in Edit Mode). |
 | `HISTORY_FLUSH_SECONDS` | `300` | How often history is written to disk. |
 | `DASHBOARD_MONITOR` | `true` | `false` disables the built-in checker (use `check-services.sh` from an external scheduler). |
@@ -68,10 +68,24 @@ The editing interface requires authentication; the default dashboard view does n
 | `NOTIFY_TELEGRAM_BOT_TOKEN`, `NOTIFY_TELEGRAM_CHAT_ID` | – | Telegram bot notifications. |
 | `METRICS_TOKEN` | – | Enables `/metrics` (Prometheus), protected by `Authorization: Bearer <token>`. |
 | `PUBLIC_STATUS_PAGE` | `false` | Serves a read-only `/status` page with names and states only (hidden while private view is on). |
-| `DASHBOARD_ICON_ORIGIN` | jsDelivr `@main` | Pin the Dashboard Icons catalog to a tag or commit. |
+| `DASHBOARD_ICON_ORIGIN` | `raw.githubusercontent.com/homarr-labs/dashboard-icons` at a pinned commit (4.3.1) | Origin of the Dashboard Icons catalog (`tree.json` + files). Previously jsDelivr `@main`; the default is now an immutable commit. Change it only to another pinned tag/commit or a mirror you control. |
 
 Per-host options added in v4.3: **expected text** (HTTP response must contain it), **HTTP path with query** (`/health?full=1`), **follow redirects**, **allow self-signed certificate** (this host only), **TCP: verify TLS certificate** and **failures before offline**. The first run after startup only establishes a baseline and sends no notifications.
 
 ### Custom runtime paths
 
 The API and monitor share `SITE_DIR` (default `/site`) and `DATA_DIR` (default `/data`). `CONFIG_PATH`, `STATUS_PATH`, `HISTORY_PATH` and `EVENTS_PATH` override individual files. Events default to `DATA_DIR/events.json` even when `HISTORY_PATH` is overridden. Ensure custom directories and override parents are writable by the container user and mounted when using a read-only root filesystem.
+
+## Options added in 4.3.1
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `COOKIE_SECURE` | `auto` | `auto`: the session cookie is `Secure` only when the request really arrived over HTTPS (direct TLS, or a trusted proxy - see `TRUST_PROXY`/`TRUSTED_PROXY_CIDRS` - whose last `X-Forwarded-Proto` is `https`). `true`: always Secure (plain-HTTP LAN logins will then not work). `false`: never. HSTS is sent per request under the same rule. |
+| `STATUS_DEADLINE` | 3 x `STATUS_TIMEOUT` | Absolute wall-clock limit (seconds, 1-120) for one check including redirects, DNS and body. |
+| `SSE_MAX_PER_CLIENT` | `5` | Live-update streams per client address (429 above it); the global limit is 50. |
+| `DASHBOARD_SCRYPT_LOG2_N` | `17` | scrypt cost for **new** password hashes (14-18). N=2^17 needs about 128 MiB per hash; measured about 0.37 s on the 2-core build sandbox (a NAS CPU can be several times slower - lower the value if logins feel slow); hashes are computed one at a time, at most 8 login requests wait (503 `auth_busy` beyond that). Old 4.3.0 hashes still verify and are upgraded after the next successful login. |
+| `NOTIFY_MAX_ATTEMPTS`, `NOTIFY_QUEUE_PATH` | `8`, `DATA_DIR/notify-queue.json` | Notification delivery queue (see UPDATING.md for semantics). |
+| `MONITOR_LOCK_PATH` | `DATA_DIR/monitor.lock` | Cross-process monitor ownership lock. Must be on the same volume as `DATA_DIR`. |
+| `UPDATE_BACKUP_KEEP` | `5` | Archives kept by `scripts/update.sh`. |
+
+Per-host options added in 4.3.1: **Section** (move a host to another section without drag and drop), **follow redirects to another host** (`redirectCrossHost`) and **allow https-to-http redirects** (`redirectDowngrade`). Both are off by default.

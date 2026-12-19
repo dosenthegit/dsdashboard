@@ -1,7 +1,7 @@
 "use strict";
 // Minimal service worker: makes the dashboard installable and caches only the static app shell.
 // API responses (config, status, history) are deliberately NEVER cached: they may be private.
-const CACHE = "dsdashboard-shell-v1";
+const CACHE = "dsdashboard-shell-v2";
 const SHELL = ["/", "/app.js", "/style.css", "/icon.svg", "/manifest.json"];
 
 self.addEventListener("install", event => {

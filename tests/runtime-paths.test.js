@@ -43,7 +43,13 @@ for (const overrides of [false, true]) test(`Runtime paths: ${overrides ? "expli
         assert.ok(read(history).services.probe);
         assert.ok((await get("history")).history.probe);
         code = 503;
-        await exec(process.execPath, ["status-checker.js"], { cwd: root, env });
+        // 4.3.1: while the built-in monitor owns monitoring, the standalone script refuses to run (exit code 3).
+        await assert.rejects(exec(process.execPath, ["status-checker.js"], { cwd: root, env }), error => error.code === 3);
+        const login = await fetch(`http://127.0.0.1:${apiPort}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: env.DASHBOARD_ADMIN_PASSWORD }) });
+        const session = await login.json();
+        const run = await fetch(`http://127.0.0.1:${apiPort}/api/monitor/run`, { method: "POST", headers: { Cookie: login.headers.get("set-cookie").split(";")[0], "X-CSRF-Token": session.csrfToken } });
+        assert.equal(run.status, 202);
+        await until(async () => (await get("status")).status?._details?.probe?.state === "offline");
         assert.equal(read(status)._details.probe.state, "offline");
         assert.equal((await get("status")).status._details.probe.state, "offline");
         assert.equal(read(events).at(-1).to, "offline");

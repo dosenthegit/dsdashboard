@@ -1,10 +1,10 @@
-# DSdashboard V4.3.0 - service-card uptime displays only the percentage (24h history unchanged).
+# DSdashboard V4.3.1 - service-card uptime displays only the percentage (24h history unchanged).
 # First build the image on the SAME Docker host Dockhand uses:
-# docker build -t dsdashboard:v4.3.0-test /opt/dsdashboard-v4/dsdashboard-main
-# Reuses the existing test volumes; production remains untouched.
+# docker build -t dsdashboard:v4.3.1-test .
+# Uses local test directories; production remains untouched.
 services:
   dsdashboard-v4-test:
-    image: dsdashboard:v4.3.0-test
+    image: dsdashboard:v4.3.1-test
     pull_policy: never
     container_name: dsdashboard-v4-test
     init: true
@@ -13,9 +13,9 @@ services:
     environment:
       TZ: Europe/Stockholm
       NODE_ENV: production
-      DASHBOARD_ADMIN_PASSWORD: ${DASHBOARD_ADMIN_PASSWORD:?Set DASHBOARD_ADMIN_PASSWORD in Dockhand}
+      DASHBOARD_ADMIN_PASSWORD: ${DASHBOARD_ADMIN_PASSWORD:?Set DASHBOARD_ADMIN_PASSWORD before starting}
       DASHBOARD_PRIVATE_VIEW: "false"
-      COOKIE_SECURE: "false" # Set true only when accessed exclusively through HTTPS.
+      COOKIE_SECURE: "auto" # auto = Secure only for real HTTPS (trusted proxy); true = always; false = never.
       SESSION_TIMEOUT_MINUTES: "30"
       STATUS_INTERVAL: "60"
       STATUS_TIMEOUT: "5"
@@ -28,8 +28,8 @@ services:
       - "8081:3000"
 
     volumes:
-      - /opt/dsdashboard-v4/test-site:/site
-      - /opt/dsdashboard-v4/test-data:/data
+      - ./test-site:/site
+      - ./test-data:/data
 
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/api/health"]

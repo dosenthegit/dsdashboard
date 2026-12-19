@@ -22,3 +22,17 @@ Thumbs.db
 
 # Node.js
 node_modules/
+
+# Local backups and test runtime data
+/backups/
+/test-site/
+/test-data/
+
+# Internal development documentation
+/docs/internal/
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx

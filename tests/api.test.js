@@ -54,24 +54,30 @@ test("HTTP API: read-only public, opt-in private, secure saves, backups and prev
         const saved = JSON.parse(JSON.stringify(config));
         saved.sections[0].items[0] = { ...saved.sections[0].items[0], checkType: "tcp", checkPort: 443, warnResponseMs: 1000, tlsWarnDays: 30, expectedStatus: 0, checkPath: "" };
         saved.sections[0].items[0].icon = "di:proxmox-backup-server";
-        const update = await request("/api/save-config", "POST", saved, auth);
+        let revision = (await request("/api/config")).body.revision;
+        assert.match(revision, /^[a-f0-9]{64}$/, "GET /api/config carries the configuration revision");
+        const noRevision = await request("/api/save-config", "POST", saved, auth);
+        assert.equal(noRevision.status, 428, "4.3.1: a save without baseRevision is refused");
+        const update = await request("/api/save-config", "POST", { ...saved, baseRevision: revision }, auth);
         assert.equal(update.status, 200, JSON.stringify(update.body));
+        revision = update.body.revision;
         assert.equal(update.body.config.sections[0].items[0].checkPort, 443);
         assert.equal(update.body.config.sections[0].items[0].icon, "di:proxmox-backup-server");
         assert.equal(update.body.config.sections[0].widthPercent, 100, "old V4.1 sections default to 100%");
         saved.sections[0].widthPercent = 37.25;
-        const resized = await request("/api/save-config", "POST", saved, auth);
+        const resized = await request("/api/save-config", "POST", { ...saved, baseRevision: revision }, auth);
         assert.equal(resized.status, 200);
+        revision = resized.body.revision;
         assert.equal(resized.body.config.sections[0].widthPercent, 37.25, "fractional section width survives server sanitization");
         assert.equal((await request("/api/config")).body.config.sections[0].widthPercent, 37.25, "section width is persisted");
         assert.equal(JSON.parse(fs.readFileSync(path.join(site, "config.json"))).sections[0].widthPercent, 37.25);
         for (const badWidth of [-1, 0, 101, "33%", "calc(100%)", {}, []]) {
             saved.sections[0].widthPercent = badWidth;
-            const rejected = await request("/api/save-config", "POST", saved, auth);
+            const rejected = await request("/api/save-config", "POST", { ...saved, baseRevision: revision }, auth);
             assert.equal(rejected.status, 400, `Invalid width ${JSON.stringify(badWidth)} must be rejected`);
         }
         saved.sections[0].widthPercent = 37.25;
-        const invalid = await request("/api/save-config", "POST", { sections: [{ id: "invalid", title: "Bad", items: [{ id: "x", name: "X", url: "http://localhost", checkPort: 65536 }] }] }, auth);
+        const invalid = await request("/api/save-config", "POST", { baseRevision: revision, sections: [{ id: "invalid", title: "Bad", items: [{ id: "x", name: "X", url: "http://localhost", checkPort: 65536 }] }] }, auth);
         assert.equal(invalid.status, 400);
         const backup = await request("/api/backup", "POST", {}, auth);
         assert.equal(backup.status, 200);
@@ -80,7 +86,16 @@ test("HTTP API: read-only public, opt-in private, secure saves, backups and prev
         assert.equal(preview.body.backup.services, 1);
         for (let i = 0; i < 7; i++) assert.equal((await request("/api/backup", "POST", {}, auth)).status, 200);
         const backupsAfter = await request("/api/backups", "GET", undefined, auth);
-        assert.equal(backupsAfter.body.backups.length, 5, "retention should cap backup count");
+        assert.equal(backupsAfter.body.backups.filter(b => b.type === "manual").length, 8, "4.3.1: manual backups are never pruned by BACKUP_MAX_FILES");
+        // Automatic retention (BACKUP_MAX_FILES=5) applies to automatic backups only.
+        for (let i = 0; i < 9; i++) {
+            saved.sections[0].title = `Network ${i}`;
+            const r = await request("/api/save-config", "POST", { ...saved, baseRevision: revision }, auth);
+            assert.equal(r.status, 200); revision = r.body.revision;
+        }
+        const capped = (await request("/api/backups", "GET", undefined, auth)).body.backups;
+        assert.equal(capped.filter(b => b.type === "automatic").length, 5, "automatic backups are capped");
+        assert.equal(capped.filter(b => b.type === "manual").length, 8, "manual backups survive automatic pruning");
         const cachedIcon = path.join(data, "icon-cache", "proxmox.svg");
         fs.writeFileSync(cachedIcon, '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
         const cachedRes = await fetch(base + "/icons/proxmox.svg");

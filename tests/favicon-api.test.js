@@ -109,7 +109,8 @@ test("enabled favicon API refuses LAN/localhost and serves cached local icon aft
         assert.equal(favicon.body.icon, icon);
         const config = JSON.parse(fs.readFileSync(path.join(site, "config.json"), "utf8"));
         config.sections[0].items[0].icon = icon;
-        const save = await request("/api/save-config", "POST", config, auth);
+        const revision = (await request("/api/config")).body.revision;
+        const save = await request("/api/save-config", "POST", { ...config, baseRevision: revision }, auth);
         assert.equal(save.status, 200, JSON.stringify(save.body));
         assert.equal(save.body.config.sections[0].items[0].icon, icon);
         assert.equal((await request("/api/config")).body.config.sections[0].items[0].icon, icon);

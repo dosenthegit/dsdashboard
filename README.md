@@ -1,6 +1,6 @@
 # DSdashboard
 
-**Version 4.3.0 · Self-hosted service dashboard · Docker-ready**
+**Version 4.3.1 (release candidate) · Self-hosted service dashboard · Docker-ready**
 
 A customizable homepage for services, infrastructure and bookmarks, with live availability checks, TLS certificate expiry, flexible layouts and password-protected editing.
 
@@ -43,7 +43,7 @@ Set `DASHBOARD_ADMIN_PASSWORD` to a **unique password of at least 16 characters*
 | Method | Compose file | Use |
 |---|---|---|
 | Build from source | `compose.yaml` | Build the checked-out GitHub source locally. |
-| Docker Hub image | `compose.hub.yaml` | Run the published `d0sn/dsdashboard:latest` image without building source. |
+| Docker Hub image | `compose.hub.yaml` | Run the published versioned `d0sn/dsdashboard:<version>` image (default in the compose file) without building source. |
 
 Both files use the same container name, host port and data directories. Run only one method for a deployment.
 
@@ -85,4 +85,8 @@ For deployment options, environment variables, security details, backups and tro
 
 ### Reverse proxy and image version
 
-For reverse proxy deployments, set `TRUST_PROXY=1` and `TRUSTED_PROXY_CIDRS` to the proxy source IP or narrow CIDR range (for example `172.20.0.5/32`). Forwarded client addresses are ignored unless the direct connection comes from a trusted proxy. Do not trust all networks. `compose.hub.yaml` defaults to the versioned `d0sn/dsdashboard:4.3.0` image; confirm the tag is published before deploying or override `DASHBOARD_IMAGE` with a known published tag or digest. The Dockerfile uses a pinned Node patch/alpine tag; for immutable supply-chain builds, replace it with a verified image digest.
+For reverse proxy deployments, set `TRUST_PROXY=1` and `TRUSTED_PROXY_CIDRS` to the proxy source IP or narrow CIDR range (for example `172.20.0.5/32`). Forwarded client addresses are ignored unless the direct connection comes from a trusted proxy. Do not trust all networks. `compose.hub.yaml` defaults to the versioned `d0sn/dsdashboard:4.3.1` image; 4.3.1 is a release candidate and the tag only exists after you have published it - confirm it before deploying or override `DASHBOARD_IMAGE` with a known published tag or digest before deploying or override `DASHBOARD_IMAGE` with a known published tag or digest. The Dockerfile uses a pinned Node patch/alpine tag; for immutable supply-chain builds, replace it with a verified image digest.
+
+## What is new in 4.3.1
+
+Reliability and security release on top of 4.3.0: revision-checked configuration saves (no lost updates between browsers, tabs or restore), one monitor owner per data directory, bounded and persistent notifications, an uptime history that no longer counts maintenance/unknown as downtime, hardened icon proxy, session-aware live streams, asynchronous versioned password hashing, a redirect policy for checks, and consistent backup/restore scripts. See [CHANGELOG.md](CHANGELOG.md) and the upgrade notes in [docs/UPDATING.md](docs/UPDATING.md).

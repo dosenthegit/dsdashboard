@@ -1,5 +1,24 @@
 # Changelog
 
+## V4.3.1 - Release candidate (not tagged, not published)
+
+Implements the cross-review findings F01-F15, N01-N16 and C01-C07. See `docs/UPDATING.md` ("Upgrading from 4.3.0 ... to 4.3.1") for behaviour changes.
+
+Data integrity
+- Revision-checked configuration saves (`baseRevision`/`If-Match`, 409/428), serialized saves, idempotent `saveId`, backups only after the precondition passed, atomic writes with fsync, corrupt config/history/events/status/queue files moved aside, strict UTF-8 request bodies with a hard size limit.
+- Frontend: serialized save queue, conflict dialog without silent overwrite, recovery after a lost response, ID-based edits, host Section selector (keyboard alternative to drag and drop), modal focus handling, light-theme status contrast, service-worker cache v2.
+
+Monitoring
+- Rewritten checker: cross-process lock, serialized runs with a coalescing queue, absolute per-check deadline, redirect policy (hops, loops, cross-host/downgrade opt-in), explicit state machine with baseline, deterministic event ids, publication order events -> notifications -> history -> status.json, stale results of changed or removed hosts discarded, uptime with coverage, persistent at-least-once notification queue with backoff.
+- `POST /api/monitor/run`, `GET`/`HEAD /api/health` with problem list, richer `/metrics` (grouped families, escaped labels, series cap).
+
+Security
+- Async versioned scrypt with bounded concurrency and upgrade after login; IPv6 /64-aware login limiter with bounded memory; `COOKIE_SECURE=auto`; logout CSRF; live streams limited and closed on session end; sanitized logs; sanitized error payloads; icon service with catalog gating, size/time limits, validation, bounded cache and a pinned catalog commit; config backups `0600`.
+
+Operations
+- `scripts/update.sh`/`restore.sh` (consistent verified archive, no automatic rollback), `scripts/docker-smoke.sh`, SHA-pinned CI actions, Node 20/22/24/26 matrix, compose validation, shellcheck, Trivy and arm64 smoke job, `npm run test:a11y`, `npm run test:perf`.
+- Removed the duplicate root files `APPLY_INSTRUCTIONS.md` and `DOCKERHUB-SETUP.md` (identical copies remain in `docs/internal/`).
+
 ## V4.3.0 review fixes (no version bump)
 
 - Unified API and monitor runtime paths; custom `SITE_DIR` and `DATA_DIR` now apply to both, with explicit file overrides taking precedence. Added regression coverage for file placement and API visibility.

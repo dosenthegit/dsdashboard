@@ -11,12 +11,79 @@ permissions:
 
 jobs:
   test:
-    name: Check and test
+    name: Check and test (Node ${{ matrix.node }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24, 26]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 24
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
       - run: npm run check
       - run: npm test
+      - name: Browser tests (Chrome is preinstalled on the runner)
+        if: matrix.node == 22
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          npm run test:browser:offline
+          npm run test:browser
+          A11Y_REQUIRED=1 npm run test:a11y
+      - name: Latency measurement (informational, fails above 500 ms p95)
+        if: matrix.node == 22
+        run: npm run test:perf
+
+  compose-and-scripts:
+    name: Compose files and shell scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate compose files
+        env:
+          DASHBOARD_ADMIN_PASSWORD: ci-placeholder-not-a-secret
+        run: |
+          for f in compose.yaml compose.hub.yaml compose.test.yaml; do docker compose -f "$f" config --quiet; done
+      - name: Shell scripts (syntax and shellcheck)
+        run: |
+          for f in scripts/*.sh start.sh check-services.sh; do bash -n "$f"; done
+          shellcheck -S warning scripts/*.sh start.sh check-services.sh
+
+  docker:
+    name: Docker image smoke test and vulnerability scan (amd64)
+    runs-on: ubuntu-24.04
+    needs: test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image and run container smoke test
+        run: scripts/docker-smoke.sh dsdashboard-ci:local
+      - name: Trivy scan (HIGH/CRITICAL with an available fix fails the build)
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: dsdashboard-ci:local
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          trivyignores: .trivyignore
+          format: table
+
+  docker-arm64:
+    name: Docker image smoke test (arm64 under QEMU)
+    runs-on: ubuntu-24.04
+    needs: test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build and smoke test linux/arm64
+        run: scripts/docker-smoke.sh dsdashboard-ci:arm64 --platform linux/arm64

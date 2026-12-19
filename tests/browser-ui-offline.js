@@ -55,7 +55,7 @@ async function main() {
                 const pathname = String(url).split('?')[0];
                 let body = {}; let status = 200;
                 if (pathname === '/api/session') body = {authenticated:m.authenticated,privateView:m.privateView,csrfToken:m.authenticated?m.csrfToken:null};
-                else if (pathname === '/api/config') body = {config:m.config};
+                else if (pathname === '/api/config') body = {config:m.config,revision:'a'.repeat(64),saveId:null,degraded:null};
                 else if (pathname === '/api/status') body = {status:m.status};
                 else if (pathname === '/api/history') body = {history:m.history};
                 else if (pathname === '/api/security' && opts.method === 'POST') {
@@ -64,7 +64,7 @@ async function main() {
                 else if (pathname === '/api/backups') body={backups:[],retentionLimit:100};
                 else if (pathname === '/api/login') {m.authenticated=true;body={csrfToken:m.csrfToken,authenticated:true};}
                 else if (pathname === '/api/logout') {m.authenticated=false;body={success:true};}
-                else if (pathname === '/api/save-config') {m.config=JSON.parse(opts.body);body={config:m.config,success:true};}
+                else if (pathname === '/api/save-config') {const sent=JSON.parse(opts.body);m.config=sent.config;m.lastSave=sent;body={config:m.config,success:true,revision:'a'.repeat(64),saveId:sent.saveId};}
                 else if (pathname === '/api/icon-catalog') body={icons:Array.from({length:130},(_,i)=>'icon-'+i),formats:{}};
                 else if (pathname === '/api/favicon-settings') body={enabled:true,publicWebsitesOnly:true,formats:['png','ico','webp']};
                 else if (pathname === '/api/favicon') {

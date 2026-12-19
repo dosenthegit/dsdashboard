@@ -12,3 +12,21 @@ data
 *.bak
 *.zip
 .DS_Store
+
+# Local backups and test runtime data
+backups/
+test-site/
+test-data/
+
+# Internal development documentation
+docs/internal/
+
+# Private keys and certificates
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+*.pem
+*.key
+*.p12
+*.pfx

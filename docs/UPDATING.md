@@ -8,7 +8,7 @@
 - Deploy with `compose.hub.yaml` (existing image-based Compose file). Back up `.env`, `site/` and `data/`.
 - Run `./scripts/update.sh` in the deployment directory to pull, archive persistent content, restart, and check health.
 - The script does not automatically roll back; if it fails, inspect `docker compose -f compose.hub.yaml logs --tail=100`.
-- `node:24-alpine` keeps Node's major version fixed but follows minor/patch and Alpine updates within the image tag's underlying Alpine line. Re-evaluate base version before Node 24 end-of-life (April 2028).
+- The Dockerfile pins an exact Node/Alpine tag. Re-check that tag on Docker Hub before building (it could not be verified when 4.3.1 was prepared) and let Dependabot/Trivy drive base-image bumps. A floating tag such as `node:24-alpine` keeps Node's major version fixed but follows minor/patch and Alpine updates within the image tag's underlying Alpine line. Re-evaluate base version before Node 24 end-of-life (April 2028).
 - Rebuilding without cache does not necessarily update pinned application packages. Review dependency security notices separately.
 
 ## Upgrading to 4.0.0
@@ -53,3 +53,42 @@ Note: in 4.0.0 HTTP 4xx/5xx now report Offline by default. For health endpoints 
 3. The default bind address is now `127.0.0.1`. If you access the dashboard directly over the LAN, set `DASHBOARD_BIND_IP=0.0.0.0` in `.env`. If you use a reverse proxy, also set `TRUST_PROXY=1` and `TRUSTED_PROXY_CIDRS` to the actual reverse-proxy source address or narrowly scoped subnet. Do not trust the entire LAN or public clients.
 4. Pull or rebuild and recreate the container. Existing `config.json` files are migrated automatically (a `schemaVersion` field is added on the next save).
 5. Verify with `curl -fsS http://127.0.0.1:8080/api/health`; it now returns HTTP 503 if the checker has stopped.
+
+## Upgrading from 4.3.0 (and 4.2.x) to 4.3.1
+
+4.3.1 is a **release candidate**: nothing has been tagged or published. 4.3.0 remains the baseline.
+
+1. **Back up first** with `scripts/update.sh` (see below) - it stops the container for a consistent snapshot, writes a `.sha256` and verifies the archive. Coming from 4.2.x, also read "Upgrading from 4.2.x to 4.3.0" above (uid 1000, bind address).
+2. Deploy as usual. Config, history, incidents, backups, sessions and password hashes keep working; no manual migration.
+3. Files written by 4.3.1: `data/monitor.lock` (ownership), `data/notify-queue.json` (pending notifications) and, if something was corrupt, `*.corrupt-<timestamp>` copies. `status.json` gets `_meta.configRevision` (version 3). Config backups are now mode `0600`.
+4. **Hash upgrade:** the admin password hash is re-created with the stronger versioned scrypt format after the **next successful login**. After that, 4.3.0 can no longer verify the password. To downgrade, restore the pre-update archive or set a new password with the old image.
+5. **Service worker / caches:** the shell cache is now `dsdashboard-shell-v2`; browsers drop the old one on the next load. Content already downloaded in a browser while private view was off cannot be revoked.
+
+### Behaviour changes to know about
+
+- **Config API (`POST /api/config`, restore):** requires the revision you loaded - `baseRevision` in the body or an `If-Match` header. Missing: `428`. Stale: `409` with `code: "revision_conflict"` and `currentRevision`. A retry with the same `saveId` after a lost response is answered `200` with `alreadyApplied`. Request body: `{ "config": {...}, "baseRevision": "<sha256>", "saveId": "<unique>" }`; the 4.3.0 shape (config at top level + `baseRevision`) is still accepted. Scripts that posted without a revision must read `GET /api/config` first and echo `revision`. The UI never overwrites silently: on conflict it offers *discard my change and load the latest* or *load the latest and re-apply my change*.
+- **Corrupt `config.json`:** the dashboard serves the last known good configuration read-only, `/api/health` returns 503, saves return 503; restoring a backup is still allowed.
+- **Redirects:** at most 5 hops; loops and credentials in the URL are rejected. Redirects to a *different host* or from https to http are no longer followed by default and the service shows offline with an explicit message. Enable **follow redirects to another host** / **allow https-to-http** per host where this is intended. This is deliberately **not** granted automatically on upgrade - review hosts that turn offline after the update.
+- **Uptime:** counted from raw check results; maintenance/unknown are not counted; the summary reports `samples`, `hoursObserved` and `coverage`, so a young history is no longer shown as 100 % over 30 days.
+- **Incidents/notifications:** the first observation of a service is a baseline (no event); a service that is offline from the start opens no incident and sends no "up" on recovery. Notifications are queued on disk, delivered at least once (so a duplicate is possible after a crash), retried with backoff (30 s doubling up to 15 min, `Retry-After` honoured), 4xx are permanent failures, at most 8 attempts, queue capped at 200 (oldest dropped, logged). Secrets are never written to the queue. ntfy is posted as JSON to the server root with a `topic` field (Bearer token supported).
+- **Monitor ownership:** one process per data directory runs the checks. A second server or `check-services.sh` exits/refuses (exit 3). `POST /api/monitor/run` gives 409 when the monitor is disabled or this process is not the owner.
+- **Cookies/HSTS:** `COOKIE_SECURE=auto` (default) - plain-HTTP LAN access works, HTTPS behind a trusted proxy gets `Secure`. Set `true` only when every access is HTTPS.
+- **Health:** `GET` and `HEAD /api/health` are unauthenticated and equal (Compose `wget --spider` uses HEAD); 503 lists problems (storage, config, stale monitor, lost lock).
+- **Logout** requires the CSRF token when a session exists. **Live streams** are closed on logout, session expiry, password change (other sessions) and when private view is switched on.
+- **Icons:** the catalog is read from a pinned commit; only slugs/formats present in the catalog are fetched; responses are size/time-limited and validated; the cache is bounded. Private view: icons need a session and use `Cache-Control: private, no-store`.
+
+### `scripts/update.sh` and `scripts/restore.sh`
+
+```bash
+scripts/update.sh                # pull -> stop writer -> verified archive (+ .sha256/.meta) -> start new -> wait for healthy
+scripts/update.sh --online       # archive while running: the files are copied one by one, so the snapshot can mix two
+                                 # moments (config vs. history). Prefer the default unless downtime is unacceptable.
+scripts/update.sh --with-caches  # also include icon/favicon caches (excluded by default, re-downloadable)
+scripts/restore.sh <archive.tar.gz> <new-empty-directory>   # verifies SHA-256 + path safety, restores only into an EMPTY directory
+```
+
+Archives are `0600`, contain `.env` and password hashes - store them like a secret. The previous image is tagged `dsdashboard-previous:<timestamp>`. There is **no automatic rollback**: if the new version is unhealthy, restore into a fresh directory and start the previous image tag. Needs GNU tar (Synology DSM and Debian/Ubuntu have it; BusyBox tar is not enough). `UPDATE_BACKUP_KEEP` (default 5) archives are kept.
+
+### Backups of the config
+
+Automatic backups are `config-YYYYMMDD-HHMMSS-mmm.json` and are pruned by `BACKUP_MAX_FILES`; manual backups end in `-manual.json` and are **never** pruned automatically.

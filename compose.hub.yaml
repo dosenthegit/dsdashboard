@@ -1,7 +1,7 @@
 # Use the image published to Docker Hub. No local source files required.
 services:
   dsdashboard:
-    image: ${DASHBOARD_IMAGE:-d0sn/dsdashboard:4.3.0}
+    image: ${DASHBOARD_IMAGE:-d0sn/dsdashboard:4.3.1}
     container_name: dsdashboard
     init: true
     restart: unless-stopped

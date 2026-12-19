@@ -174,7 +174,9 @@ async function main() {
             return res.status;
         })()`);
         assert.equal(response, 200);
-        await cdp.eval(`fetch('/api/logout', { method: 'POST' })`);
+        // 4.3.1: logout is a state change and needs the CSRF token (a bare POST must be refused).
+        assert.equal(await cdp.eval(`fetch('/api/logout', { method: 'POST' }).then(r => r.status)`), 403, "logout without CSRF is refused");
+        await cdp.eval(`(async () => { const sess = await fetch('/api/session').then(r => r.json()); return fetch('/api/logout', { method: 'POST', headers: { 'X-CSRF-Token': sess.csrfToken } }).then(r => r.status); })()`);
         await cdp.call("Page.reload", { ignoreCache: true });
         await waitUntil(async () => cdp.eval(`!!document.querySelector('.private-view-locked')`), "private view locked after logout");
         assert.equal(await cdp.eval(`document.body.textContent.includes('Synology NAS')`), false);

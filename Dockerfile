@@ -1,6 +1,7 @@
-# Pin Node.js to a supported major version. For reproducible builds, pin the digest as well:
-#   docker buildx imagetools inspect node:24-alpine   ->   FROM node:24.11.1-alpine3.22@sha256:<digest>
-# Dependabot (.github/dependabot.yml) proposes digest/tag updates automatically.
+# Node.js is pinned to an exact version (currently the 26.x line). For fully reproducible builds also pin the digest:
+#   docker buildx imagetools inspect node:26.3.0-alpine3.22   ->   FROM node:26.3.0-alpine3.22@sha256:<digest>
+# Dependabot (.github/dependabot.yml) proposes tag/digest updates automatically; the Trivy scan in CI reports known
+# vulnerabilities of the base image. The application itself has no npm dependencies.
 FROM node:26.3.0-alpine3.22
 
 # bash/curl/jq are no longer needed: monitoring runs inside the Node process.
@@ -10,7 +11,9 @@ ENV TZ=Europe/Stockholm
 ENV NODE_ENV=production
 
 WORKDIR /app
-COPY server.js runtime-paths.js status-checker.js favicon-fetcher.js notify.js package.json start.sh check-services.sh ./
+COPY server.js runtime-paths.js fs-atomic.js http-body.js config-schema.js config-store.js password.js \
+     monitor-lock.js status-checker.js notify.js icon-service.js sse.js metrics.js favicon-fetcher.js \
+     package.json start.sh check-services.sh ./
 RUN chmod +x /app/start.sh /app/check-services.sh \
     && mkdir -p /site /data/backups /app/public /app/defaults \
     && chown -R node:node /site /data

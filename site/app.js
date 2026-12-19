@@ -348,6 +348,11 @@
 
     const state = {
         config: { sections: [] },
+        revision: null,
+        serverRevision: null,
+        configDegraded: null,
+        saving: 0,
+        saveBlocked: false,
         status: {},
         history: {},
         privateView: false,
@@ -392,6 +397,12 @@
         refreshInFlight = true;
         try {
             await Promise.all([loadStatus(), loadHistory(), loadIncidents()]);
+            // Another browser or API client saved a newer configuration: pick it up unless this page is mid-edit.
+            if (state.serverRevision && state.revision && state.serverRevision !== state.revision && !state.saving && !state.saveBlocked && elements.modalOverlay.classList.contains("hidden")) {
+                await loadConfig();
+                render();
+                return;
+            }
             renderDashboardOnly();
         } catch (error) {
             if (error.status === 401) {
@@ -841,11 +852,18 @@
     async function loadConfig() {
         const result = await apiFetch("/api/config");
         state.config = normalizeConfig(result.config || result);
+        state.revision = result.revision || null;
+        state.serverRevision = state.revision;
+        const wasDegraded = Boolean(state.configDegraded);
+        state.configDegraded = result.degraded || null;
+        if (state.configDegraded && !wasDegraded) notify("error", "Configuration file is damaged", `${state.configDegraded.message} Saving is blocked; restore a backup.`);
+        return result;
     }
 
     async function loadStatus() {
         const result = await apiFetch("/api/status");
         state.status = result.status || result || {};
+        state.serverRevision = result.configRevision || state.serverRevision;
     }
 
     async function loadHistory() {
@@ -892,6 +910,8 @@
                 item.failureThreshold = Number(item.failureThreshold || 0);
                 item.expectedText = item.expectedText || "";
                 item.followRedirects = Boolean(item.followRedirects);
+                item.redirectCrossHost = Boolean(item.redirectCrossHost);
+                item.redirectDowngrade = Boolean(item.redirectDowngrade);
                 item.allowSelfSigned = Boolean(item.allowSelfSigned);
                 item.tlsCheck = Boolean(item.tlsCheck);
             });
@@ -1229,7 +1249,8 @@
             actions.append(editButton, addButton, deleteButton, collapseButton);
             if (section.widthPercent < 100) {
                 const resetButton = createButton("100%", "button button-secondary section-reset-width", () => {
-                    mutateAndSave(() => { state.config.sections[sectionIndex].widthPercent = 100; }, "Section restored to full width");
+                    const sectionId = section.id;
+                    mutateAndSave(cfg => { sectionById(cfg, sectionId).widthPercent = 100; }, "Section restored to full width");
                 });
                 resetButton.title = `Reset ${section.title} to full width`;
                 resetButton.setAttribute("aria-label", `Reset ${section.title} to full width`);
@@ -1292,10 +1313,7 @@
             const latest = state.config.sections.find(entry => entry.id === section.id);
             if (!latest || Math.abs(latest.widthPercent - preview) < 0.005) return;
             const width = preview;
-            await mutateAndSave(() => {
-                const target = state.config.sections.find(entry => entry.id === section.id);
-                if (target) target.widthPercent = width;
-            }, `Section width saved (${width}%)`);
+            await mutateAndSave(cfg => { sectionById(cfg, section.id).widthPercent = width; }, `Section width saved (${width}%)`);
         };
         const finishPointer = (event, cancelled = false) => {
             if (event.pointerId !== activePointer) return;
@@ -1674,7 +1692,9 @@
         form.append(createInputField("TLS expiry warning (days)", `${prefix}TlsWarnDays`, "30", String(item.tlsWarnDays ?? 30), "number"));
         form.append(createInputField("Expected text in response (optional, HTTP)", `${prefix}ExpectedText`, "ok", item.expectedText || ""));
         form.append(createInputField("Failures before offline (0 = server default)", `${prefix}FailureThreshold`, "2", String(item.failureThreshold || 0), "number"));
-        form.append(createCheckboxField("Follow HTTP redirects", `${prefix}FollowRedirects`, Boolean(item.followRedirects)));
+        form.append(createCheckboxField("Follow HTTP redirects (same host only)", `${prefix}FollowRedirects`, Boolean(item.followRedirects)));
+        form.append(createCheckboxField("Allow redirects to other hosts", `${prefix}RedirectCrossHost`, Boolean(item.redirectCrossHost)));
+        form.append(createCheckboxField("Allow HTTPS to HTTP redirects", `${prefix}RedirectDowngrade`, Boolean(item.redirectDowngrade)));
         form.append(createCheckboxField("TCP: verify TLS certificate (e.g. IMAPS, SMTPS)", `${prefix}TlsCheck`, Boolean(item.tlsCheck)));
         form.append(createCheckboxField("Allow self-signed certificate (this host only)", `${prefix}AllowSelfSigned`, Boolean(item.allowSelfSigned)));
         form.append(createCheckboxField("Maintenance mode (pause checks)", `${prefix}Maintenance`, Boolean(item.maintenance)));
@@ -1692,6 +1712,8 @@
             expectedText: get("ExpectedText")?.value || "",
             failureThreshold: Number(get("FailureThreshold")?.value || 0),
             followRedirects: Boolean(get("FollowRedirects")?.checked),
+            redirectCrossHost: Boolean(get("RedirectCrossHost")?.checked),
+            redirectDowngrade: Boolean(get("RedirectDowngrade")?.checked),
             tlsCheck: Boolean(get("TlsCheck")?.checked),
             allowSelfSigned: Boolean(get("AllowSelfSigned")?.checked),
             maintenance: Boolean(get("Maintenance")?.checked)
@@ -1732,8 +1754,9 @@
 
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
-            await mutateAndSave(() => {
-                const target = state.config.sections[index];
+            const quickSectionId = state.config.sections[index].id;
+            await mutateAndSave(cfg => {
+                const target = sectionById(cfg, quickSectionId);
                 target.title = form.querySelector("#quickSectionTitle").value.trim();
                 target.icon = form.querySelector("#quickSectionIcon").value;
                 target.color = form.querySelector("input[name='quickSectionColor']:checked")?.value || "blue";
@@ -2244,6 +2267,7 @@
 
     function openHostModal(sectionIndex, itemIndex) {
         const item = deepClone(state.config.sections[sectionIndex].items[itemIndex]);
+        const sectionOf = state.config.sections[sectionIndex];
         const content = document.createElement("div");
         content.innerHTML = `
             <div class="modal-header">
@@ -2262,6 +2286,13 @@
                     <div class="form-field">
                         <label for="hostName">Name</label>
                         <input class="form-control" id="hostName" value="${escapeAttr(item.name)}" required>
+                    </div>
+                    <div class="form-field">
+                        <label for="hostSection">Section</label>
+                        <select class="form-select" id="hostSection">
+                            ${state.config.sections.map(entry => `<option value="${escapeAttr(entry.id)}"${entry.id === sectionOf.id ? " selected" : ""}>${escapeHtml(entry.title)}</option>`).join("")}
+                        </select>
+                        <small class="field-hint">Move the host to another section without dragging.</small>
                     </div>
                     <div class="form-field">
                         <label for="hostDescription">Description</label>
@@ -2313,9 +2344,15 @@
             const data = readHostForm(form);
             const error = validateHost(data, item.id);
             if (error) return notify("warning", "Validation failed", error);
-            await mutateAndSave(() => {
-                state.config.sections[sectionIndex].items[itemIndex] = data;
-            }, "Host saved");
+            const originalId = item.id;
+            const targetSectionId = form.querySelector("#hostSection")?.value;
+            await mutateAndSave(cfg => {
+                const found = findHost(cfg, originalId);
+                if (!found) throw new Error("This host no longer exists (it was removed elsewhere).");
+                const destination = targetSectionId ? sectionById(cfg, targetSectionId) : found.section;
+                if (destination === found.section) found.section.items[found.itemIndex] = data;
+                else { found.section.items.splice(found.itemIndex, 1); destination.items.push(data); }
+            }, targetSectionId && targetSectionId !== sectionOf.id ? "Host moved and saved" : "Host saved");
             closeModal();
         });
     }
@@ -2378,9 +2415,8 @@
             if (isNew) {
                 await createSection(payload);
             } else {
-                await mutateAndSave(() => {
-                    Object.assign(state.config.sections[sectionIndex], payload);
-                }, "Section saved");
+                const editedSectionId = section.id;
+                await mutateAndSave(cfg => { Object.assign(sectionById(cfg, editedSectionId), payload); }, "Section saved");
             }
             closeModal();
         });
@@ -2476,23 +2512,48 @@
 
     async function restoreBackup(name) {
         try {
-            const result = await apiFetch("/api/restore", { method: "POST", body: { name } });
+            const result = await apiFetch("/api/restore", { method: "POST", body: { name, baseRevision: state.revision, saveId: newSaveId() } });
             state.config = normalizeConfig(result.config);
-            await Promise.all([loadBackups(), loadStatus(), loadHistory()]);
+            state.revision = result.revision;
+            state.serverRevision = result.revision;
+            state.configDegraded = null;
             notify("success", "Configuration restored", name);
+            try { await Promise.all([loadBackups(), loadStatus(), loadHistory()]); } catch (_) { /* the restore itself succeeded */ }
             render();
-        } catch (error) { notify("error", "Restore failed", error.message); }
+        } catch (error) {
+            if (error.status === 409 || error.status === 428) { await loadConfig().catch(() => {}); render(); notify("warning", "Configuration changed elsewhere", "Nothing was restored. The latest configuration was loaded; try again."); }
+            else notify("error", "Restore failed", error.message);
+        }
     }
 
+    // Dialog focus handling: focus moves into the dialog, Tab stays inside it and the previous focus is restored on close.
+    let modalReturnFocus = null;
+    const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    function modalFocusables() { return [...elements.modal.querySelectorAll(FOCUSABLE)].filter(el => el.offsetParent !== null || el === document.activeElement); }
     function openModal(contentNode) {
+        if (elements.modalOverlay.classList.contains("hidden")) modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         elements.modal.innerHTML = "";
         elements.modal.appendChild(contentNode);
         elements.modalOverlay.classList.remove("hidden");
+        elements.modal.setAttribute("tabindex", "-1");
+        const first = modalFocusables().find(el => !el.classList.contains("modal-close")) || modalFocusables()[0];
+        (first || elements.modal).focus({ preventScroll: true });
     }
+    document.addEventListener("keydown", event => {
+        if (event.key !== "Tab" || elements.modalOverlay.classList.contains("hidden")) return;
+        const items = modalFocusables();
+        if (!items.length) { event.preventDefault(); elements.modal.focus(); return; }
+        const first = items[0], last = items[items.length - 1];
+        if (event.shiftKey && (document.activeElement === first || !elements.modal.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && (document.activeElement === last || !elements.modal.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
+    });
 
     function closeModal() {
+        const wasOpen = !elements.modalOverlay.classList.contains("hidden");
         elements.modalOverlay.classList.add("hidden");
         elements.modal.innerHTML = "";
+        if (wasOpen && modalReturnFocus && document.contains(modalReturnFocus)) { try { modalReturnFocus.focus({ preventScroll: true }); } catch (_) { /* element gone */ } }
+        modalReturnFocus = null;
     }
 
     function readHostForm(form) {
@@ -2523,25 +2584,27 @@
         const data = readHostForm(form);
         const error = validateHost(data);
         if (error) return notify("warning", "Validation failed", error);
-        await mutateAndSave(() => {
-            state.config.sections[sectionIndex].items.push(data);
-            state.selectedSectionIndex = sectionIndex;
+        const newHostSectionId = state.config.sections[sectionIndex].id;
+        await mutateAndSave(cfg => {
+            const target = sectionById(cfg, newHostSectionId);
+            target.items.push(data);
+            state.selectedSectionIndex = cfg.sections.indexOf(target);
         }, "Host added");
         form.reset();
         notify("success", "Host added", `${data.name} has been added.`);
     }
 
     async function createSection(payload) {
-        await mutateAndSave(() => {
-            state.config.sections.push({
-                id: uniqueSectionId(slugify(payload.title)),
+        await mutateAndSave(cfg => {
+            cfg.sections.push({
+                id: uniqueSectionId(slugify(payload.title), cfg),
                 title: payload.title,
                 icon: payload.icon || "▦",
                 color: payload.color || "blue",
                 widthPercent: normalizeSectionWidth(payload.widthPercent),
                 items: []
             });
-            state.selectedSectionIndex = state.config.sections.length - 1;
+            state.selectedSectionIndex = cfg.sections.length - 1;
         }, "Section added");
     }
 
@@ -2563,48 +2626,141 @@
         return null;
     }
 
-    async function mutateAndSave(mutator, successMessage) {
-        const previous = deepClone(state.config);
+    // ---- Saving: serialized, revision-checked, no automatic overwrite ---------------------------------------------
+    // Every change is applied to a copy of the configuration this page last saw (state.revision). The server only
+    // accepts it when that revision is still current (409 otherwise). Mutators are ID based, so re-applying a change
+    // on top of a newer configuration touches the same host/section, never "whatever sits at that index now".
+    let saveQueue = Promise.resolve();
+    const newSaveId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "");
+
+    function sectionById(cfg, id) {
+        const found = cfg.sections.find(entry => entry.id === id);
+        if (!found) throw new Error("This section no longer exists (it was removed elsewhere).");
+        return found;
+    }
+    function findHost(cfg, id) {
+        for (const section of cfg.sections) {
+            const itemIndex = section.items.findIndex(entry => entry.id === id);
+            if (itemIndex >= 0) return { section, itemIndex, item: section.items[itemIndex] };
+        }
+        return null;
+    }
+
+    function mutateAndSave(mutator, successMessage) {
+        const run = saveQueue.then(() => performSave(mutator, successMessage));
+        saveQueue = run.catch(() => {});
+        return run;
+    }
+
+    async function postSave(config, baseRevision, saveId) {
+        return apiFetch("/api/save-config", { method: "POST", body: { config, baseRevision, saveId } });
+    }
+
+    async function performSave(mutator, successMessage) {
+        if (state.saveBlocked) { notify("warning", "Change not saved", "Resolve the configuration conflict first."); return false; }
+        if (state.configDegraded) { notify("error", "Change not saved", "The configuration file on the server is damaged. Restore a backup first."); return false; }
+        const base = deepClone(state.config);
+        const baseRevision = state.revision;
+        const draft = deepClone(state.config);
+        let next;
+        try { next = normalizeConfig(mutator(draft) || draft); }
+        catch (error) { notify("warning", "Change not applied", error.message); return false; }
+        const saveId = newSaveId();
+        state.saving++;
+        let counted = true;
+        const doneSaving = () => { if (counted) { counted = false; state.saving--; } };
+        state.config = next;
+        render();
         try {
-            mutator();
-            state.config = normalizeConfig(state.config);
-            render();
-            const saved = await apiFetch("/api/save-config", { method: "POST", body: state.config });
-            state.config = normalizeConfig(saved.config || state.config);
-            await loadBackups();
+            let saved;
+            try { saved = await postSave(next, baseRevision, saveId); }
+            catch (error) {
+                if (error.status) throw error;
+                saved = await reconcileLostResponse(next, baseRevision, saveId);   // network failure: did the save happen?
+            }
+            state.config = normalizeConfig(saved.config || next);
+            state.revision = saved.revision;
+            state.serverRevision = saved.revision;
+            doneSaving();
+            // The configuration IS saved at this point: nothing below may roll it back.
+            try { await loadBackups(); } catch (_) { /* backup list is cosmetic */ }
             notify("success", "Success", successMessage || "Configuration saved successfully.");
             render();
             return true;
         } catch (error) {
-            state.config = previous;
+            doneSaving();
+            if (error.status === 409 || error.status === 428) return resolveConflict(mutator, successMessage, base);
+            state.config = base;
             render();
             notify("error", "Failed to save", error.message);
             return false;
         }
     }
 
+    // The response got lost. Ask the server what happened (saveId) before deciding to retry.
+    async function reconcileLostResponse(config, baseRevision, saveId) {
+        let current;
+        try { current = await apiFetch("/api/config"); }
+        catch (_) { throw new Error("The server could not be reached; the change may or may not have been saved. Reload the page to see the current state."); }
+        if (current.saveId === saveId) return { config: current.config, revision: current.revision };
+        if (current.revision === baseRevision) return postSave(config, baseRevision, saveId);   // same saveId: idempotent
+        throw Object.assign(new Error("The configuration changed while saving."), { status: 409 });
+    }
+
+    // Someone else changed the configuration. Nothing was written. The user decides; there is no silent overwrite.
+    async function resolveConflict(mutator, successMessage, base) {
+        state.saveBlocked = true;
+        let latest = null;
+        try { latest = await apiFetch("/api/config"); } catch (_) { /* offer discard only */ }
+        return new Promise(resolve => {
+            const content = document.createElement("div");
+            content.setAttribute("role", "alertdialog");
+            content.innerHTML = `
+                <div class="modal-header"><div>
+                    <h2 class="modal-title">Configuration changed elsewhere</h2>
+                    <p class="modal-subtitle">Another browser or user saved a newer configuration. Your change was <strong>not</strong> saved and nothing was overwritten.</p>
+                </div></div>
+                <div class="form-actions">
+                    <button class="button button-secondary" type="button" data-discard>Discard my change and load the latest</button>
+                    <button class="button button-success" type="button" data-reapply ${latest ? "" : "disabled"}>Load the latest and re-apply my change</button>
+                </div>`;
+            openModal(content);
+            const adopt = () => { if (latest) { state.config = normalizeConfig(latest.config); state.revision = latest.revision; state.serverRevision = latest.revision; } else state.config = base; };
+            content.querySelector("[data-discard]").addEventListener("click", () => { adopt(); state.saveBlocked = false; closeModal(); render(); resolve(false); });
+            content.querySelector("[data-reapply]").addEventListener("click", async () => {
+                adopt(); state.saveBlocked = false; closeModal(); render();
+                resolve(await performSave(mutator, successMessage));
+            });
+            content.querySelector("[data-discard]").focus();
+        });
+    }
+
     function confirmDeleteHost(sectionIndex, itemIndex) {
         const item = state.config.sections[sectionIndex].items[itemIndex];
+        const hostId = item.id;
         openConfirmModal({
             title: "Delete Host",
             message: `Delete ${item.name}? This cannot be undone without restoring a backup.`,
             confirmText: "Delete Host",
             danger: true,
-            onConfirm: async () => mutateAndSave(() => {
-                state.config.sections[sectionIndex].items.splice(itemIndex, 1);
+            onConfirm: async () => mutateAndSave(cfg => {
+                const found = findHost(cfg, hostId);
+                if (found) found.section.items.splice(found.itemIndex, 1);
             }, "Host deleted")
         });
     }
 
     function confirmDeleteSection(sectionIndex) {
         const section = state.config.sections[sectionIndex];
+        const deleteSectionId = section.id;
         openConfirmModal({
             title: "Delete Section",
             message: `Delete ${section.title} and all hosts inside it?`,
             confirmText: "Delete Section",
             danger: true,
-            onConfirm: async () => mutateAndSave(() => {
-                state.config.sections.splice(sectionIndex, 1);
+            onConfirm: async () => mutateAndSave(cfg => {
+                const at = cfg.sections.findIndex(entry => entry.id === deleteSectionId);
+                if (at >= 0) cfg.sections.splice(at, 1);
                 state.selectedSectionIndex = 0;
             }, "Section deleted")
         });
@@ -2815,9 +2971,11 @@
             if (findBookmarkDuplicate(data.url) && !form.querySelector("#bookmarkAllowDuplicate").checked) {
                 return notify("warning", "Duplicate bookmark", "This URL is already saved. Confirm the duplicate to add it again.");
             }
-            const saved = await mutateAndSave(() => {
-                state.config.sections[targetIndex].items.push(data);
-                state.selectedSectionIndex = targetIndex;
+            const bookmarkSectionId = state.config.sections[targetIndex].id;
+            const saved = await mutateAndSave(cfg => {
+                const target = sectionById(cfg, bookmarkSectionId);
+                target.items.push(data);
+                state.selectedSectionIndex = cfg.sections.indexOf(target);
             }, "Bookmark added");
             if (saved) closeModal();
         });
@@ -2860,10 +3018,14 @@
             const from = state.drag.fromSectionIndex;
             state.drag = null;
             if (from === targetSectionIndex) return;
-            mutateAndSave(() => {
-                const [section] = state.config.sections.splice(from, 1);
-                const to = from < targetSectionIndex ? targetSectionIndex - 1 : targetSectionIndex;
-                state.config.sections.splice(to, 0, section);
+            const movedId = state.config.sections[from].id;
+            const beforeId = state.config.sections[targetSectionIndex]?.id;
+            mutateAndSave(cfg => {
+                const fromAt = cfg.sections.findIndex(entry => entry.id === movedId);
+                if (fromAt < 0) throw new Error("This section no longer exists.");
+                const [moved] = cfg.sections.splice(fromAt, 1);
+                const beforeAt = cfg.sections.findIndex(entry => entry.id === beforeId);
+                cfg.sections.splice(beforeAt < 0 ? cfg.sections.length : beforeAt, 0, moved);
             }, "Section order saved");
             return;
         }
@@ -2918,14 +3080,18 @@
         state.drag = null;
         if (!drag || drag.type !== "host") return;
         if (drag.fromSectionIndex === targetSectionIndex && drag.fromItemIndex === targetItemIndex) return;
-        mutateAndSave(() => {
-            const [host] = state.config.sections[drag.fromSectionIndex].items.splice(drag.fromItemIndex, 1);
-            let insertIndex = targetItemIndex;
-            if (drag.fromSectionIndex === targetSectionIndex && drag.fromItemIndex < targetItemIndex) {
-                insertIndex -= 1;
-            }
-            state.config.sections[targetSectionIndex].items.splice(insertIndex, 0, host);
-            state.selectedSectionIndex = targetSectionIndex;
+        const movedHostId = state.config.sections[drag.fromSectionIndex]?.items[drag.fromItemIndex]?.id;
+        const targetSectionId = state.config.sections[targetSectionIndex]?.id;
+        const beforeHostId = state.config.sections[targetSectionIndex]?.items[targetItemIndex]?.id || null;
+        if (!movedHostId || !targetSectionId) return;
+        mutateAndSave(cfg => {
+            const found = findHost(cfg, movedHostId);
+            if (!found) throw new Error("This host no longer exists.");
+            const [host] = found.section.items.splice(found.itemIndex, 1);
+            const target = sectionById(cfg, targetSectionId);
+            const beforeAt = beforeHostId ? target.items.findIndex(entry => entry.id === beforeHostId) : -1;
+            target.items.splice(beforeAt < 0 ? target.items.length : beforeAt, 0, host);
+            state.selectedSectionIndex = cfg.sections.indexOf(target);
         }, "Host order saved");
     }
 
@@ -2957,9 +3123,7 @@
         try {
             const text = await file.text();
             const imported = JSON.parse(text);
-            await mutateAndSave(() => {
-                state.config = normalizeConfig(imported);
-            }, message || "Configuration imported");
+            await mutateAndSave(() => normalizeConfig(imported), message || "Configuration imported");
         } catch (error) {
             notify("error", "Import failed", error.message);
         }
@@ -3102,8 +3266,8 @@
         return candidate;
     }
 
-    function uniqueSectionId(base) {
-        const existing = new Set(state.config.sections.map((section) => section.id));
+    function uniqueSectionId(base, cfg = state.config) {
+        const existing = new Set(cfg.sections.map((section) => section.id));
         let candidate = base || "section";
         let index = 2;
         while (existing.has(candidate)) {

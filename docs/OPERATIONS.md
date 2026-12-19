@@ -24,8 +24,8 @@ Both Compose examples publish container port 3000 through `DASHBOARD_PORT` (defa
 docker compose ps
 docker compose logs --tail=100 -f
 
-# Force a monitoring cycle
-docker exec dsdashboard /app/check-services.sh
+# Trigger a monitoring cycle (authenticated, CSRF-protected; 202 = started/queued, 409 = monitor disabled or not owner)
+# Use POST /api/monitor/run with a session. check-services.sh refuses (exit 3) while the built-in monitor owns the lock.
 
 # Check current monitoring data
 docker exec dsdashboard cat /site/status.json
@@ -80,7 +80,7 @@ For more details see [Secure favicons](SECURE_FAVICONS.md) and [Configuration](C
 
 ## Monitoring, alerts and integrations (v4.3)
 
-- Checks run inside the server process every `STATUS_INTERVAL` seconds. `docker exec dsdashboard /app/check-services.sh` forces an extra cycle.
+- Checks run inside the server process every `STATUS_INTERVAL` seconds. A manual cycle is requested with the authenticated `POST /api/monitor/run` (rate limited to one per 5 s per session); runs are serialized and at most one extra run is queued. `check-services.sh` is only for `DASHBOARD_MONITOR=false` and exits 3 while another process owns the monitor lock.
 - Status changes are stored in `./data/events.json` (last 500) and shown under **Recent status changes**.
 - Configure notifications with `NOTIFY_*` variables; failures to deliver are logged as `notify_failed` and never stop monitoring.
 - `GET /metrics` (set `METRICS_TOKEN`) exposes `dsdashboard_service_up`, `..._response_ms`, `..._tls_days_remaining`, `..._uptime_ratio_24h` and `dsdashboard_last_check_timestamp_seconds`.
