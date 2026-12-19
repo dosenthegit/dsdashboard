@@ -1,5 +1,3 @@
-# Exact existing Node tag retained pending registry verification. Dependabot tracks this FROM.
-FROM node:26.3.0-alpine3.22@sha256:<digest>
 # Dependabot (.github/dependabot.yml) proposes tag/digest updates automatically; the Trivy scan in CI reports known
 # vulnerabilities of the base image. The application itself has no npm dependencies.
 FROM node:26.3.0-alpine3.22
