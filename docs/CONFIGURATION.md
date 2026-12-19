@@ -59,7 +59,7 @@ The editing interface requires authentication; the default dashboard view does n
 | `DASHBOARD_UID` / `DASHBOARD_GID` | `1000` | User the container runs as; `./site` and `./data` must be writable by it. |
 | `TRUST_PROXY` | `0` | Maximum trusted reverse-proxy hops; only used if the immediate peer is listed in `TRUSTED_PROXY_CIDRS`. |
 | `TRUSTED_PROXY_CIDRS` | empty | Comma-separated trusted proxy IPv4/IPv6 addresses or CIDRs (e.g. `127.0.0.1/32,172.20.0.0/16`). Never trust arbitrary client networks. |
-| `DASHBOARD_IMAGE` | `d0sn/dsdashboard:4.3.2` | Image used by `compose.hub.yaml`; set to a published version tag or immutable digest. |
+| `DASHBOARD_IMAGE` | `d0sn/dsdashboard:4.3.3` | Image used by `compose.hub.yaml`; set to a published version tag or immutable digest. |
 | `STATUS_FAILURE_THRESHOLD` | `2` | Consecutive failed checks before an up service is shown offline (per-host override in Edit Mode). |
 | `HISTORY_FLUSH_SECONDS` | `300` | How often history is written to disk. |
 | `DASHBOARD_MONITOR` | `true` | `false` disables the built-in checker (use `check-services.sh` from an external scheduler). |

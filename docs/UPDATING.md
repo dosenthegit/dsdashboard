@@ -56,7 +56,7 @@ Note: in 4.0.0 HTTP 4xx/5xx now report Offline by default. For health endpoints 
 
 ## Upgrading from 4.3.0 (and 4.2.x) to 4.3.1
 
-These notes describe changes introduced in 4.3.1 and retained in 4.3.2. Version 4.3.2 is the current release candidate; verify publication before deployment.
+These notes describe changes introduced in 4.3.1 and retained in 4.3.3. Verify publication of 4.3.3 before deployment.
 
 1. **Back up first** with `scripts/update.sh` (see below) - it stops the container for a consistent snapshot, writes a `.sha256` and verifies the archive. Coming from 4.2.x, also read "Upgrading from 4.2.x to 4.3.0" above (uid 1000, bind address).
 2. Deploy as usual. Config, history, incidents, backups, sessions and password hashes keep working; no manual migration.
@@ -93,8 +93,8 @@ Archives are `0600`, contain `.env` and password hashes - store them like a secr
 
 Automatic backups are `config-YYYYMMDD-HHMMSS-mmm.json` and are pruned by `BACKUP_MAX_FILES`; manual backups end in `-manual.json` and are **never** pruned automatically.
 
-## 4.3.2 candidate promotion and rollback
+## 4.3.3 candidate promotion and rollback
 
 CI exports a multi-platform OCI archive with SBOM and provenance, loads each platform for smoke and scan checks, and verifies its config digest. Publication uses Skopeo `copy --all --preserve-digests` and compares registry index digests. No rebuild occurs in the publish job. Registry compatibility and exact digest preservation must pass CI before release. If one registry succeeds and another fails, stop and restore affected tags to their previously recorded index digests; do not rebuild. Record previous digests before promotion. For application rollback, stop the container, retain copies of site/data and restart using the previous known-good published image digest. No application schema change is introduced. Upgrade and rollback smoke tests remain outstanding.
 
-CI compares official Node 24 and 26 candidates using the current stable Alpine tags. Alpine packages are upgraded at build time. npm/npx/corepack and global modules are removed from the final filesystem; inherited base layers can still contain them. Both architectures must pass smoke tests and scan identity checks. CVE counts do not block publication. Rank by total findings across both platforms, then newest Node major. CRITICAL and HIGH findings produce warnings, including fixable findings. No eligible candidate means no publication.
+CI compares official Node 24 and 26 candidates using the current stable Alpine tags. Alpine packages are upgraded at build time. npm/npx/corepack and global modules are removed from the final filesystem; inherited base layers can still contain them. Both architectures must pass smoke tests and scan identity checks. CVE counts do not block publication. Rank by CRITICAL, HIGH, MEDIUM, LOW and UNKNOWN counts across both platforms, in that order, then newest Node major. CRITICAL and HIGH findings produce warnings, including fixable findings. No eligible candidate means no publication.

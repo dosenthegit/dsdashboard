@@ -345,3 +345,22 @@ test("F15: logs are single-line JSON without secrets or control characters", asy
         assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(log));
     } finally { await s.stop(); }
 });
+
+test("4.3.3: concurrent password changes cannot both succeed", async () => {
+    const s = await startServer();
+    try {
+        const a = await s.login();
+        const results = await Promise.all(["new-password-long-111", "new-password-long-222"].map(newPassword => s.api("/api/security", {method:"POST", headers:s.authOf(a), body:{currentPassword:PASSWORD,newPassword}})));
+        assert.equal(results.filter(r => r.status === 200).length, 1);
+        assert.ok(results.every(r => [200,401,409].includes(r.status)));
+        assert.equal((await s.api("/api/login", {method:"POST",body:{password:PASSWORD}})).status,401);
+    } finally { await s.stop(); }
+});
+test("4.3.3: parallel failed logins respect per-key limit", async () => {
+    const s = await startServer();
+    try {
+        const results = await Promise.all(Array.from({length:16}, () => s.api("/api/login", {method:"POST",body:{password:"wrong-password"}})));
+        assert.equal(results.filter(r => r.status === 401).length,8);
+        assert.equal(results.filter(r => r.status === 429).length,8);
+    } finally { await s.stop(); }
+});

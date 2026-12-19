@@ -1,10 +1,10 @@
-# DSdashboard V4.3.2 - local candidate test.
+# DSdashboard V4.3.3 - local candidate test.
 # First build the image on the SAME Docker host Dockhand uses:
-# docker build -t dsdashboard:v4.3.2-test .
+# docker build -t dsdashboard:v4.3.3-test .
 # Uses local test directories; production remains untouched.
 services:
   dsdashboard-v4-test:
-    image: dsdashboard:v4.3.2-test
+    image: dsdashboard:v4.3.3-test
     pull_policy: never
     container_name: dsdashboard-v4-test
     init: true

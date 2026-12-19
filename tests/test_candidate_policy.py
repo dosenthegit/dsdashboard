@@ -26,6 +26,14 @@ class Policy(unittest.TestCase):
     def test_fixed_critical(self): self.check('CRITICAL', '1.2', True)
     def test_medium(self): self.check('MEDIUM', '1.2', True)
 
+    def test_severity_order(self):
+        def score(**kwargs):
+            return selector.severity_score(dict.fromkeys(("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"), 0) | kwargs)
+        self.assertLess(score(HIGH=2), score(CRITICAL=1))
+        self.assertLess(score(MEDIUM=20), score(HIGH=1))
+        self.assertLess(score(LOW=20), score(MEDIUM=1))
+        self.assertLess(score(UNKNOWN=20), score(LOW=1))
+
     def test_rank(self):
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:

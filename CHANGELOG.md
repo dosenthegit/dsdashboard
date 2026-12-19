@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.3.3
+
+- Prevent stale password authentication and concurrent password changes; reserve login attempts before verification and cap active sessions at 256.
+- Reject oversized requests without prematurely closing the connection.
+- Rank verified Alpine candidates by CRITICAL, HIGH, MEDIUM, LOW and UNKNOWN counts, in that order, then newest Node major.
+- Serialize registry publication and create GitHub Releases after verified tagged publication.
+
 ## 4.3.2 — release candidate
 
 - Fix clean-checkout Compose validation with a temporary protected `.env` and missing-password checks.

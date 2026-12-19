@@ -119,7 +119,7 @@ const server = http.createServer(async (req, res) => {
         if (res.headersSent) { try { res.end(); } catch (_) { /* gone */ } return; }
         const headers = {};
         if (error.retryAfter) headers["Retry-After"] = String(error.retryAfter);
-        if (status === 413) headers["Connection"] = "close";
+        // The body reader drains rejected uploads without buffering them.
         const payload = { error: explicit ? error.message : "Internal server error" };
         if (explicit && error.code) payload.code = error.code;
         if (explicit && error.current?.revision) payload.currentRevision = error.current.revision;
@@ -367,6 +367,10 @@ const LOGIN_PER_KEY_LIMIT = 8;
 const LOGIN_GLOBAL_LIMIT = 60;
 const LOGIN_MAX_KEYS = 5000;
 const loginAttempts = new Map();
+const pendingLogins = new Map();
+let pendingTotal = 0;
+let passwordRevision = 0;
+const MAX_SESSIONS = 256;
 const globalFailures = [];
 const knownGoodIps = new Map(); // ip key -> last successful login (these may still log in while the global ceiling is hit)
 
@@ -386,12 +390,12 @@ function retryAfterSeconds(times) {
 }
 function loginThrottle(key) {
     const now = Date.now();
-    const bucket = loginAttempts.has(key) ? key : (loginAttempts.size >= LOGIN_MAX_KEYS ? "overflow" : key);
+    const bucket = (loginAttempts.has(key) || pendingLogins.has(key)) ? key : (loginAttempts.size + pendingLogins.size >= LOGIN_MAX_KEYS ? "overflow" : key);
     const attempts = (loginAttempts.get(bucket) || []).filter(timestamp => now - timestamp < LOGIN_WINDOW_MS);
     if (attempts.length) loginAttempts.set(bucket, attempts); else loginAttempts.delete(bucket);
-    if (attempts.length >= LOGIN_PER_KEY_LIMIT) return { limited: true, retryAfter: retryAfterSeconds(attempts) };
+    if (attempts.length + (pendingLogins.get(bucket) || 0) >= LOGIN_PER_KEY_LIMIT) return { limited: true, retryAfter: retryAfterSeconds(attempts) };
     while (globalFailures.length && globalFailures[0] < now - LOGIN_WINDOW_MS) globalFailures.shift();
-    if (globalFailures.length >= LOGIN_GLOBAL_LIMIT && !knownGoodIps.has(key)) return { limited: true, retryAfter: retryAfterSeconds(globalFailures) };
+    if (globalFailures.length + pendingTotal >= LOGIN_GLOBAL_LIMIT && !knownGoodIps.has(key)) return { limited: true, retryAfter: retryAfterSeconds(globalFailures) };
     return { limited: false, bucket };
 }
 function registerFailedLogin(bucket) {
@@ -421,33 +425,47 @@ async function handleLogin(req, res) {
         return;
     }
 
-    const body = await readJsonBody(req);
-    const password = String(body.password || "");
-    const security = loadSecurityConfig();
+    pendingLogins.set(gate.bucket, (pendingLogins.get(gate.bucket) || 0) + 1);
+    pendingTotal++;
+    try {
+        const body = await readJsonBody(req);
+        const password = String(body.password || "");
+        const revision = passwordRevision;
+        const security = loadSecurityConfig();
 
-    if (!await passwords.verifyPassword(password, security.password)) {
-        registerFailedLogin(gate.bucket);
-        logEvent("login_failed", { ip });
-        sendJson(res, 401, { error: "Invalid password" });
-        return;
+        if (!await passwords.verifyPassword(password, security.password)) {
+            registerFailedLogin(gate.bucket);
+            logEvent("login_failed", { ip });
+            sendJson(res, 401, { error: "Invalid password" });
+            return;
+        }
+
+        if (passwords.needsRehash(security.password)) await upgradePasswordHash(password, security.password);
+        await withSecurityLock(() => {
+            if (revision !== passwordRevision) throw httpError(401, "Password changed; sign in again.");
+            loginAttempts.delete(gate.bucket);
+            knownGoodIps.set(key, Date.now());
+            cleanExpiredSessions();
+            while (sessions.size >= MAX_SESSIONS) endSession(sessions.keys().next().value);
+            const sessionTimeoutMinutes = loadSecurityConfig().sessionTimeoutMinutes || DEFAULT_TIMEOUT_MINUTES;
+            const sid = randomToken(32);
+            const csrfToken = randomToken(32);
+            const expiresAt = Date.now() + sessionTimeoutMinutes * 60 * 1000;
+            sessions.set(sid, { csrfToken, expiresAt });
+            setSessionCookie(req, res, sid, sessionTimeoutMinutes);
+            logEvent("login_ok", { ip });
+            sendJson(res, 200, {
+                success: true,
+                authenticated: true,
+                csrfToken,
+                expiresAt: new Date(expiresAt).toISOString()
+        });
+        });
+    } finally {
+        pendingTotal--;
+        const remaining = pendingLogins.get(gate.bucket) - 1;
+        if (remaining) pendingLogins.set(gate.bucket, remaining); else pendingLogins.delete(gate.bucket);
     }
-
-    loginAttempts.delete(gate.bucket);
-    knownGoodIps.set(key, Date.now());
-    if (passwords.needsRehash(security.password)) await upgradePasswordHash(password, security.password);
-    const sessionTimeoutMinutes = security.sessionTimeoutMinutes || DEFAULT_TIMEOUT_MINUTES;
-    const sid = randomToken(32);
-    const csrfToken = randomToken(32);
-    const expiresAt = Date.now() + sessionTimeoutMinutes * 60 * 1000;
-    sessions.set(sid, { csrfToken, expiresAt });
-    setSessionCookie(req, res, sid, sessionTimeoutMinutes);
-    logEvent("login_ok", { ip });
-    sendJson(res, 200, {
-        success: true,
-        authenticated: true,
-        csrfToken,
-        expiresAt: new Date(expiresAt).toISOString()
-    });
 }
 
 // Migrates an old/weak scrypt hash after a successful login. The new hash is computed AND verified before the
@@ -472,6 +490,7 @@ async function upgradePasswordHash(password, oldHash) {
 async function handleSecurityUpdate(req, res, session) {
     const body = await readJsonBody(req);
     const security = loadSecurityConfig();
+    const revision = passwordRevision;
     const currentPassword = String(body.currentPassword || "");
     const newPassword = String(body.newPassword || "");
     const timeout = clampNumber(Number(body.sessionTimeoutMinutes || security.sessionTimeoutMinutes || DEFAULT_TIMEOUT_MINUTES), 10, 480);
@@ -493,25 +512,28 @@ async function handleSecurityUpdate(req, res, session) {
     }
     const result = await withSecurityLock(async () => {
         const latest = loadSecurityConfig();
+        if (sessions.get(session.sid) !== session || session.expiresAt <= Date.now()) throw httpError(401, "Session ended.");
+        if (newHash && revision !== passwordRevision) throw httpError(409, "Password changed; retry.");
         if (newHash) latest.password = newHash;
         latest.privateView = body.privateView === undefined ? Boolean(latest.privateView) : body.privateView;
-        latest.sessionTimeoutMinutes = timeout;
+        latest.sessionTimeoutMinutes = body.sessionTimeoutMinutes === undefined ? latest.sessionTimeoutMinutes : timeout;
         latest.updatedAt = new Date().toISOString();
         writeJson(SECURITY_PATH, latest, 0o600);
+        if (newHash) passwordRevision++;
+        if (newHash) {
+            // A password change signs out every other session and closes their live streams.
+            for (const [sid, other] of [...sessions.entries()]) if (other !== session) endSession(sid);
+            logEvent("password_changed", { ip: getClientIp(req) });
+        }
+        // Turning private view on must cut off anonymous live streams that are already open.
+        if (latest.privateView) streamHub.closeWhere(entry => !entry.sessionId, "private-view");
         return latest;
     });
-    if (newHash) {
-        // A password change signs out every other session and closes their live streams.
-        for (const [sid, other] of [...sessions.entries()]) if (other !== session) endSession(sid);
-        logEvent("password_changed", { ip: getClientIp(req) });
-    }
-    // Turning private view on must cut off anonymous live streams that are already open.
-    if (result.privateView) streamHub.closeWhere(entry => !entry.sessionId, "private-view");
     sendJson(res, 200, {
         requirePassword: true,
         privateView: result.privateView,
         backupMaxFiles: BACKUP_MAX_FILES,
-        sessionTimeoutMinutes: timeout,
+        sessionTimeoutMinutes: result.sessionTimeoutMinutes,
         passwordManaged: true
     });
 }

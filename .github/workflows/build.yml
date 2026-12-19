@@ -20,10 +20,6 @@ permissions:
 
 # Publishing runs only from main/tags/manual dispatch and only after CI (all Node versions, scans, smoke tests) passed.
 
-concurrency:
-  group: docker-publish-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   test:
     uses: ./.github/workflows/ci.yml
@@ -33,16 +29,23 @@ jobs:
   publish:
     name: Publish Docker Hub and GHCR (amd64 + arm64)
     needs: test
+    concurrency:
+      group: docker-publish-${{ github.repository }}
+      cancel-in-progress: false
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
       packages: write
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Validate release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
 
       - name: Set lowercase GHCR name
         id: image
@@ -115,3 +118,12 @@ jobs:
           readme-filepath: ./README.md
           short-description: 'Self-hosted dashboard for monitoring services and applications'
           enable-url-completion: true
+
+      - name: Create GitHub Release after verified publication
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+          fi

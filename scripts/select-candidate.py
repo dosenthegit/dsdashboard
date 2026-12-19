@@ -39,6 +39,10 @@ def gate(reports):
     return counts
 
 
+def severity_score(counts):
+    return tuple(counts[k] for k in ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'))
+
+
 def rank(scans, candidates, winner):
     eligible = []
     for base in BASES:
@@ -52,9 +56,9 @@ def rank(scans, candidates, winner):
                 actual = hashlib.file_digest(stream, 'sha256').hexdigest()
             if expected != actual:
                 raise ValueError('archive checksum mismatch')
-            score = (sum(counts[k] for k in ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN')), -int(base.split('-')[0]), BASES.index(base))
+            score = severity_score(counts) + (-int(base.split('-')[0]), BASES.index(base))
             eligible.append((score, base, folder))
-            print(base, counts, 'eligible')
+            print(base, counts, 'eligible; severity rank:', score)
         except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
             print(base, 'rejected:', exc)
     if not eligible:
