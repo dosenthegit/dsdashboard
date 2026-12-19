@@ -122,7 +122,7 @@ fi
 stopped=0
 cid="$("${COMPOSE[@]}" ps -q dsdashboard)"
 if [[ -z "$cid" ]]; then echo "Service not running; backup: $archive" >&2; exit 1; fi
-for attempt in $(seq 1 "${UPDATE_HEALTH_ATTEMPTS:-45}"); do
+for _attempt in $(seq 1 "${UPDATE_HEALTH_ATTEMPTS:-45}"); do
   state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid")"
   if [[ "$state" == healthy ]]; then echo 'DSDashboard update successful (healthy)'; exit 0; fi
   if [[ "$state" == unhealthy || "$state" == exited || "$state" == dead ]]; then
