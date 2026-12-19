@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import sys
 
-BASES = ('24-alpine', '26-alpine', '24-alpine3.22', '26-alpine3.22')
+BASES = ('24-alpine', '26-alpine')
 
 
 def scan_counts(reports):

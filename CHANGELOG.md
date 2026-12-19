@@ -6,7 +6,7 @@
 - Upgrade Alpine packages and remove unused global package managers from the runtime filesystem.
 - Build an OCI candidate once, smoke-test both architectures and require Trivy gates before digest-preserving promotion.
 - Extend smoke checks for non-root, read-only runtime and ICMP.
-- Compare official Node 24 and 26 Alpine candidates for both architectures; select the eligible candidate with the fewest remaining findings, preferring the newest Node major on ties.
+- Limit CI compatibility tests to Node 24 and 26, with browser and latency tests on Node 24. Compare only the current official Node 24 and 26 Alpine tags for both architectures; select the eligible candidate with the fewest remaining findings, preferring the newest Node major on ties.
 - Remove the hard-coded BusyBox minimum version; report all findings without a CVE blocking threshold; warn on CRITICAL and HIGH findings.
 
 

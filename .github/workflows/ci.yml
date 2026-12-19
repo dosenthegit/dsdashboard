@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22, 24, 26]
+        node: [24, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,7 +30,7 @@ jobs:
       - run: npm test
       - run: python3 tests/test_candidate_policy.py
       - name: Browser tests (Chrome is preinstalled on the runner)
-        if: matrix.node == 22
+        if: matrix.node == 24
         env:
           CHROME_PATH: /usr/bin/google-chrome
         run: |
@@ -39,7 +39,7 @@ jobs:
           npm run test:browser
           A11Y_REQUIRED=1 npm run test:a11y
       - name: Latency measurement (informational, fails above 500 ms p95)
-        if: matrix.node == 22
+        if: matrix.node == 24
         run: npm run test:perf
 
   compose-and-scripts:
@@ -80,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        base: [24-alpine, 26-alpine, 24-alpine3.22, 26-alpine3.22]
+        base: [24-alpine, 26-alpine]
     continue-on-error: true
     runs-on: ubuntu-24.04
     steps:

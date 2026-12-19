@@ -30,7 +30,7 @@ class Policy(unittest.TestCase):
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for base, count in zip(selector.BASES, (3, 3, 6, 6)):
+            for base, count in zip(selector.BASES, (3, 3)):
                 reports = root / ('candidate-scan-reports-' + base)
                 folder = root / ('verified-candidate-' + base)
                 reports.mkdir(); folder.mkdir()
