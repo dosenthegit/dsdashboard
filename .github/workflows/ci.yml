@@ -167,12 +167,12 @@ jobs:
           done
       - name: Enforce vulnerability policy on both verified scans
         run: python3 scripts/select-candidate.py --gate reports
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: candidate-scan-reports-${{ matrix.base }}
           path: reports/
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verified-candidate-${{ matrix.base }}
           path: |
@@ -199,7 +199,7 @@ jobs:
           path: /tmp/candidates
       - name: Rank verified candidates
         run: python3 scripts/select-candidate.py /tmp/scans /tmp/candidates /tmp/winner
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verified-candidate
           path: /tmp/winner/
